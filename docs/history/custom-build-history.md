@@ -69,7 +69,7 @@ are unchanged from audited develop `504a2d67177d6e4432c51addfeabaa07b9996654`.
 
 Published and independently verified public release:
 
-- [Release tag `custom-v0.1.3-rc1`](https://github.com/GimoXagros/GBARunner3/tree/custom-v0.1.3-rc1):
+- [Source for `custom-v0.1.3-rc1`](https://github.com/GimoXagros/GBARunner3/tree/6503f9bd1e5143904be3769f930db9fd3fd8f466):
   Pre-release (`prerelease: true`, `draft: false`).
 - Release-preparation [PR #12](https://github.com/GimoXagros/GBARunner3/pull/12)
   merged normally; exact source and tag commit:

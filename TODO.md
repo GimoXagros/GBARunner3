@@ -86,7 +86,7 @@ The following RC1 checklist is historical; its stable baseline was `custom-v0.1.
 
 - [x] Audit release base `504a2d67177d6e4432c51addfeabaa07b9996654` and prepare
   RC documentation without changing runtime, configs or submodule revisions.
-- [x] Publish [custom-v0.1.3-rc1](https://github.com/GimoXagros/GBARunner3/tree/custom-v0.1.3-rc1)
+- [x] Publish [custom-v0.1.3-rc1](https://github.com/GimoXagros/GBARunner3/tree/6503f9bd1e5143904be3769f930db9fd3fd8f466)
   as a Pre-release after required build/test gates; independently downloaded and
   verified its public ZIP. Exact source, workflow and hashes are recorded in
   [historical build record](docs/history/custom-build-history.md).

@@ -20,8 +20,8 @@ emulator results.
 
 For the earlier candidate work, see the stable release notes linked above,
 the [RC3 storage validation record](custom-v0.1.3-rc3.md), and the [v0.1.8
-hardware test record](custom-v0.1.8-hardware-test.md). Candidate tags preserve
-the original source. The `archive/` tags preserve investigation snapshots.
+hardware test record](custom-v0.1.8-hardware-test.md). Stable release notes link to the original candidate commits. The remaining
+RC and `archive/` tags keep investigation and prototype histories accessible.
 
 ## Branch policy
 
