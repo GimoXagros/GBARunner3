@@ -63,7 +63,9 @@ SaveFlushResult GbaSaveIpcService::FlushSaveIfDirty()
     if (!_saveShared) return SaveFlushResult::Clean;
     // File-backed EEPROM/FLASH has no shared SRAM buffer, but can still fail.
     if (_saveShared->saveState == GBA_SAVE_STATE_ERROR) return SaveFlushResult::Error;
-    if (_saveShared->saveDataSize == 0) return SaveFlushResult::Clean;
+    // The FLASH bus cache schedules its sector write directly on ARM9.
+    if (_saveShared->saveDataSize == 0)
+        return _saveShared->saveState == GBA_SAVE_STATE_WRITE ? SaveFlushResult::Pending : SaveFlushResult::Clean;
     switch (_saveShared->saveState)
     {
         case GBA_SAVE_STATE_CLEAN:

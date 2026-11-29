@@ -115,10 +115,11 @@ arm_func memu_store8Sram
     mov r11, r8, lsl #17
     ldrb r11, [r10, r11, lsr #17]!
     and r9, r9, #0xFF
-    ldr r12,= gGbaSaveShared
     cmp r9, r11
         bxeq lr
     strb r9, [r10]
+arm_func memu_markSramDirty
+    ldr r12,= gGbaSaveShared
     ldrb r11, [r12]
     cmp r11, #4 // GBA_SAVE_STATE_ERROR remains sticky across guest writes
     movne r11, #1 // GBA_SAVE_STATE_DIRTY

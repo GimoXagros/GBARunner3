@@ -24,6 +24,7 @@
 #include "Logger/NullLogger.h"
 #include "Save/SaveTagScanner.h"
 #include "Save/Save.h"
+#include "Save/FlashBus.h"
 #include "Save/SaveFault.h"
 #include "SdCache/SdCache.h"
 #include "JitPatcher/JitCommon.h"
@@ -246,6 +247,26 @@ BOOT_EWRAM static void handleSave(const char* savePath)
     u32 tagRomAddress;
     const SaveTypeInfo* saveTypeInfo = SaveTagScanner().FindSaveTag(&gFile, &sdc_cache[0][0], tagRomAddress);
     
+    // FLASH1M tags identify capacity only. Let the original guest routines
+    // talk to the emulated cartridge without searching or modifying them.
+    if (saveTypeInfo && (saveTypeInfo->type == SAVE_TYPE_FLASH1M_V102 ||
+                         saveTypeInfo->type == SAVE_TYPE_FLASH1M_V103))
+    {
+        if (!sav_initializeSave(saveTypeInfo, savePath))
+            sav_persistenceFault();
+        flash_busReset();
+        for (u32 region = 0xE; region <= 0xF; ++region)
+        {
+            memu_setLoad8Handler(region, memu_load8FlashBus);
+            memu_setLoad16Handler(region, memu_load16FlashBus);
+            memu_setLoad32Handler(region, memu_load32FlashBus);
+            memu_setStore8Handler(region, memu_store8FlashBus);
+            memu_setStore16Handler(region, memu_store16FlashBus);
+            memu_setStore32Handler(region, memu_store32FlashBus);
+        }
+        return;
+    }
+
     if (saveTypeInfo)
     {
         gLogger->Log(LogLevel::Debug, "%s\n", saveTypeInfo->tag);
