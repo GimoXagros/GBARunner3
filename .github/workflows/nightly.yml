@@ -166,6 +166,8 @@ jobs:
           path: irq-results.json
       - name: Execute linked JIT metadata and address regressions
         run: python3 tools/tests/test_jit_core_elf.py out/tests/arm9.elf --output jit-results.json
+      - name: Execute linked Thumb PC-relative reads across the linear ROM boundary
+        run: python3 tools/tests/test_thumb_literal_boundary_elf.py out/tests/arm9.elf
       - name: Execute linked noncontiguous ROM DMA boundary cases
         run: python3 tools/tests/test_dma_rom_elf.py out/tests/arm9.elf --output dma-rom-results.json
       - uses: actions/upload-artifact@v7
