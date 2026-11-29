@@ -208,27 +208,44 @@ operation_table = symbols['_ZZL22patchRecompiledFlash1MvE10operations']
 discover = symbols['_ZL22patchRecompiledFlash1Mv']
 sites = [0x02200800 + index * 32 for index in range(8)]
 table = symbols['sav_swiTable']
-handlers = []
-for missing in [*range(8), None]:
+cpu = machine(sections)
+entries = [bytes(cpu.mem_read(operation_table + i * 20, 20)) for i in range(8)]
+handlers = [struct.unpack_from('<I', entry, 16)[0] for entry in entries]
+original = [entry[:16] for entry in entries]
+alternate = original.copy()
+alternate[0] = bytes.fromhex('30b591b06b4601225c1d284b28491c60')
+alternate[2] = bytes.fromhex('f0b50325214c228803002a4322808024')
+alternate[5] = bytes.fromhex('f0b557464e464546de46e0b52e4c2368')
+
+def check_discovery(signatures, missing, expected, label):
     cpu = machine(sections)
     for index, site in enumerate(sites):
-        entry = bytes(cpu.mem_read(operation_table + index * 20, 20))
-        if missing is None:
-            handlers.append(struct.unpack_from('<I', entry, 16)[0])
         if index != missing:
-            cpu.mem_write(site, entry[:16])
+            cpu.mem_write(site, signatures[index])
     initial_rom = bytes(cpu.mem_read(sites[0], 256))
     initial_table = bytes(cpu.mem_read(table, 64))
-    assert call(cpu, discover, budget=1500000) == int(missing is None)
-    if missing is not None:
+    assert call(cpu, discover, budget=3000000) == int(expected), label
+    if not expected:
         assert cpu.mem_read(sites[0], 256) == initial_rom
         assert cpu.mem_read(table, 64) == initial_table
-        passed(f'recompiled-flash-incomplete-{missing}')
     else:
         assert struct.unpack('<8I', cpu.mem_read(table, 32)) == tuple(handlers)
         for i, site in enumerate(sites):
             assert cpu.mem_read(site, 2) == struct.pack('<H', 0xdf80 + i)
-        passed('recompiled-flash-complete')
+    passed(label)
+    return cpu
+
+for name, signatures in [('original', original), ('alternate', alternate)]:
+    for missing in range(8):
+        check_discovery(signatures, missing, False, f'recompiled-flash-{name}-missing-{missing}')
+    cpu = check_discovery(signatures, None, True, f'recompiled-flash-{name}-complete')
+
+for mask in range(1, 7):
+    mixed = original.copy()
+    for bit, site in enumerate((0, 2, 5)):
+        if mask & (1 << bit):
+            mixed[site] = alternate[site]
+    check_discovery(mixed, None, False, f'recompiled-flash-mixed-{mask}')
 
 # Exercise the installed guest ABI against a synthetic 128 KiB chip. The
 # nested byte-file SWIs are the seam; the handlers and guest buffers are real.
