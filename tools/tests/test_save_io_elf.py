@@ -72,7 +72,7 @@ file_size_offset=offset(args.arm9,'FIL','obj')+offset(args.arm9,'FFOBJID','objsi
 shared_size_offset=offset(args.arm9,'gba_save_shared_t','saveDataSize')
 assert shared_size_offset==8 and offset(args.arm9,'gba_save_shared_t','saveState')==0
 
-for name in ('sSaveFileOpen',):
+for name in ('sSaveFileOpen', 'sFlashSectorDirty'):
     address=next(value for key,value in symbols.items() if key.endswith(name))
     assert 0x02000000<=address<0x02400000,(name,hex(address),'byte latch must not be VRAM-backed')
     passed(f'main-ram-byte-latch-{name}')
@@ -98,6 +98,44 @@ for width in (8,16,32):
         assert bytes(cpu.mem_read(symbols['gSaveData'],width//8))==bytes([0x79])*(width//8)
         assert cpu.mem_read(symbols['gGbaSaveShared'],1)==bytes([4 if initial_state==4 else 1]),(width,initial_state)
         passed(f'guest-sram-store-{width}-state-{initial_state}')
+
+# Run the guest memory handlers through their low-address dispatch entries.
+# The chip ID path stays entirely in linked production code.
+def bus_access(cpu, operation, width, address, value=0):
+    entry = symbols[f'memu_{operation}{width}FlashBus']
+    assert 0 < entry < 0x8000 and entry % 4 == 0
+    cpsr = 0x51  # FIQ mode with IRQ enabled on entry, like nested memory dispatch.
+    cpu.reg_write(UC_ARM_REG_CPSR, cpsr)
+    cpu.reg_write(UC_ARM_REG_SP, 0x0300f000)
+    cpu.reg_write(UC_ARM_REG_LR, 0x07000000)
+    preserved = REGS + SAVED[:4]
+    for i, reg in enumerate(preserved):
+        cpu.reg_write(reg, 0x12340000 + i)
+    cpu.reg_write(UC_ARM_REG_R8, address)
+    cpu.reg_write(UC_ARM_REG_R9, value)
+    cpu.emu_start(entry, 0x07000000, count=2000)
+    assert cpu.reg_read(UC_ARM_REG_PC) == 0x07000000
+    assert cpu.reg_read(UC_ARM_REG_CPSR) & 0xff == cpsr
+    assert cpu.reg_read(UC_ARM_REG_SP) == 0x0300f000
+    assert cpu.reg_read(UC_ARM_REG_R8) == address
+    assert all(cpu.reg_read(r) == 0x12340000 + i for i, r in enumerate(preserved))
+    return cpu.reg_read(UC_ARM_REG_R9)
+
+for base in (0x0e000000, 0x0f000000):
+    for width in (8, 16, 32):
+        cpu = machine(sections)
+        call(cpu, symbols['flash_busReset'])
+        for address, value in ((0x5555, 0xaa), (0x2aaa, 0x55), (0x5555, 0x90)):
+            shift = (address % (width // 8)) * 8
+            bus_access(cpu, 'store', width, base + address, value << shift)
+        for offset, chip_id in enumerate((0xc2, 0x09)):
+            assert bus_access(cpu, 'load', 8, base + offset) == chip_id
+            half = chip_id * 0x101
+            if offset:
+                half = (half >> 8) | ((half & 255) << 24)
+            assert bus_access(cpu, 'load', 16, base + offset) == half
+            assert bus_access(cpu, 'load', 32, base + offset) == chip_id * 0x01010101
+        passed(f'guest-flash1m-bus-id-{base:08x}-store{width}')
 
 def fixture(failure='',nitro=False):
     cpu=machine(sections)

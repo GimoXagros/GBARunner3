@@ -16,8 +16,11 @@ busEntry store32FlashBus
 
 .section ".ewram.bss", "aw", %nobits
 .balign 8
+.global flashBusStackBase
+flashBusStackBase:
     .space 2048
-.LbusStackEnd:
+.global flashBusStackEnd
+flashBusStackEnd:
 
 .section ".ewram", "ax"
 .arm
@@ -29,7 +32,7 @@ busEntry store32FlashBus
     orr r11, r12, #0x80
     msr cpsr_c, r11
     mov r11, sp
-    ldr sp, =.LbusStackEnd
+    ldr sp, =flashBusStackEnd
     push {r0-r3,r10-r12,lr}
 .endm
 .macro leaveBus

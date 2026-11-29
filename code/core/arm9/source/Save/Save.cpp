@@ -35,7 +35,7 @@ static DWORD sClusterTable[64];
 // FLASH1M uses the first 4 KiB of the existing SRAM buffer as a write-back
 // sector. Bus dispatch and VBlank are serialized with host IRQs masked.
 static u32 sFlashSector;
-static bool sFlashSectorDirty;
+[[gnu::section(".ewram.bss")]] static bool sFlashSectorDirty;
 static u32 sSkipSaveCheckInstruction;
 [[gnu::section(".ewram.bss")]] static bool sSaveFileOpen;
 // No error path returns to the guest or performs further filesystem I/O.

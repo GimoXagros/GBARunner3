@@ -182,6 +182,11 @@ int main() {
     result("nitro_write_bounds",terminal([]{sav_writeSaveByteToFile(ISNITRO_SAVE_BUFFER_SIZE,0x79);}) && nitro[0]==0x35 && nitro[ISNITRO_SAVE_BUFFER_SIZE-1]==0x71);
     reset(); init(); sGbaSaveIpcService._saveShared=&gGbaSaveShared;
     result("arm7_clean_ack",sGbaSaveIpcService.FlushSaveIfDirty()==SaveFlushResult::Clean);
+    gGbaSaveShared.saveDataSize = 0;
+    gGbaSaveShared.saveState = GBA_SAVE_STATE_WRITE;
+    result("arm7_flash_sector_pending", sGbaSaveIpcService.FlushSaveIfDirty() == SaveFlushResult::Pending);
+    gGbaSaveShared.saveDataSize = 32768;
+
     gGbaSaveShared.saveState=GBA_SAVE_STATE_DIRTY; sGbaSaveIpcService.Update();
     for(unsigned i=0;i<10;++i) sGbaSaveIpcService.Update();
     result("arm7_normal_debounce",gGbaSaveShared.saveState==GBA_SAVE_STATE_WRITE && sGbaSaveIpcService.FlushSaveIfDirty()==SaveFlushResult::Pending);

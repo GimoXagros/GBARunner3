@@ -51,10 +51,12 @@ emu_vblankIrqSkipSaveCheckInstruction:
     beq emu_vblankIrqReturn
 
 writePendingFiles:
-    ldr sp,= dtcmIrqStackEnd
-    push {r0-r3,r12}
+    // Flash eviction can reach FatFs here. Bus handlers release this stack
+    // before reenabling IRQs and VBlank itself runs with IRQs masked.
+    ldr sp,= flashBusStackEnd
+    push {r0-r4,r12}
     bl sav_writePendingFiles
-    pop {r0-r3,r12}
+    pop {r0-r4,r12}
     b emu_vblankIrqReturn
 #endif
 

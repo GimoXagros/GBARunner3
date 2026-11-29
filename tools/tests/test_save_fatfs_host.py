@@ -21,6 +21,7 @@ with tempfile.TemporaryDirectory(prefix='gbar3-save-fatfs-') as temp:
     fixture=fixture[:start]+'#include "Fat/ff.h"\n#include "Fat/diskio.h"\n'+fixture[end:]
     fixture=fixture.replace('#include "Save/SaveSignatureSearch.h"','')
     (tmp/'storage_transport_fixture.h').write_text(fixture,encoding='utf-8')
+    (tmp/'production_flash_bus.h').write_text(stripped(ROOT/'code/core/arm9/source/Save/FlashBus.cpp'),encoding='utf-8')
     save=(ROOT/'code/core/arm9/source/Save/Save.cpp').read_text(encoding='utf-8')
     (tmp/'production_save_io.h').write_text(save[save.index('static DWORD sClusterTable'):save.index('// temporarily')]+save[save.index('static bool loadSaveClusterMap'):],encoding='utf-8')
     foundation=(ROOT/'tools/tests/storage_fatfs_host.cpp').read_text(encoding='utf-8').split('int main()')[0]
