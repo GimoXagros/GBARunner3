@@ -128,13 +128,13 @@ for base in (0x0e000000, 0x0f000000):
         for address, value in ((0x5555, 0xaa), (0x2aaa, 0x55), (0x5555, 0x90)):
             shift = (address % (width // 8)) * 8
             bus_access(cpu, 'store', width, base + address, value << shift)
-        for offset, chip_id in enumerate((0xc2, 0x09)):
-            assert bus_access(cpu, 'load', 8, base + offset) == chip_id
+        for id_offset, chip_id in enumerate((0xc2, 0x09)):
+            assert bus_access(cpu, 'load', 8, base + id_offset) == chip_id
             half = chip_id * 0x101
-            if offset:
+            if id_offset:
                 half = (half >> 8) | ((half & 255) << 24)
-            assert bus_access(cpu, 'load', 16, base + offset) == half
-            assert bus_access(cpu, 'load', 32, base + offset) == chip_id * 0x01010101
+            assert bus_access(cpu, 'load', 16, base + id_offset) == half
+            assert bus_access(cpu, 'load', 32, base + id_offset) == chip_id * 0x01010101
         passed(f'guest-flash1m-bus-id-{base:08x}-store{width}')
 
 def fixture(failure='',nitro=False):
