@@ -2,7 +2,7 @@
 
 이 문서는 2026-09-20 공개 당시의 검증 기록입니다. 이후 2026-09-27 사용자가 정상 실기 동작을 보고하고 PR #15/#19/#20 통합과 v0.1.4 배포를 요청했습니다. 아래의 미검증·권장판 표기는 RC3 공개 당시 기준이며, 후속 정식판 상태는 Releases에서 확인합니다.
 
-[custom-v0.1.3-rc3](https://github.com/GimoXagros/GBARunner3/releases/tag/custom-v0.1.3-rc3)은 저장장치 오류 전달과 고주소 ROM의 저장 기능 검색을 실기에서 검증하기 위한 **프리릴리즈**입니다. **Hardware verification: NOT COMPLETED.** 정식 권장판은 계속 [custom-v0.1.3](https://github.com/GimoXagros/GBARunner3/releases/tag/custom-v0.1.3)입니다. 중요한 save와 개인 설정을 백업한 뒤 복사본으로 시험하세요. [실기 테스트 안내](HARDWARE-TEST-custom-v0.1.3-rc3.md)를 따르고, 문제가 생기면 정식판 NDS로 돌아가세요.
+[custom-v0.1.3-rc3](https://github.com/GimoXagros/GBARunner3/tree/custom-v0.1.3-rc3)은 저장장치 오류 전달과 고주소 ROM의 저장 기능 검색을 실기에서 검증하기 위한 **프리릴리즈**입니다. **Hardware verification: NOT COMPLETED.** 정식 권장판은 계속 [custom-v0.1.3](https://github.com/GimoXagros/GBARunner3/releases/tag/custom-v0.1.3)입니다. 중요한 save와 개인 설정을 백업한 뒤 복사본으로 시험하세요. [실기 테스트 안내](HARDWARE-TEST-custom-v0.1.3-rc3.md)를 따르고, 문제가 생기면 정식판 NDS로 돌아가세요.
 
 ## 포함 범위와 동작
 
@@ -25,7 +25,7 @@ PR #16 RTC BCD 수정, PR #18 save recovery, 기존 초안 PR #5/#6, 화면 진�
 | 공개 ZIP SHA-256 / GitHub asset digest | `e9c8e49c34729856b2d0389c26def1176155934ac414393859675db29d780b53` |
 | 설정 수 / Git 원본 바이트 manifest SHA-256 | 304 / `0ada1a9e67e36a6b9780d65ad6c39f3eb8922c1750691ac8db46f34ec9d078b8` |
 
-[태그 전용 릴리스 빌드](https://github.com/GimoXagros/GBARunner3/actions/runs/35457456332)가 성공했고, 공개 [GBARunner3.zip](https://github.com/GimoXagros/GBARunner3/releases/download/custom-v0.1.3-rc3/GBARunner3.zip)을 2026-09-20 KST에 새 디렉터리로 다시 받아 검증했습니다. ZIP의 309개 항목은 허용 목록과 정확히 같고, `SHA256SUMS` 전체와 packaged NDS, source/tag commit, 설정 304개의 원본 바이트가 일치했습니다. ROM, BIOS, save, ELF, MAP, test NDS 및 진단 파일은 공개되지 않았습니다. 공개 자산은 ZIP 하나입니다.
+[태그 전용 릴리스 빌드](https://github.com/GimoXagros/GBARunner3/actions/runs/35457456332)가 성공했고, 공개 `GBARunner3.zip`을 2026-09-20 KST에 새 디렉터리로 다시 받아 검증했습니다. ZIP의 309개 항목은 허용 목록과 정확히 같고, `SHA256SUMS` 전체와 packaged NDS, source/tag commit, 설정 304개의 원본 바이트가 일치했습니다. ROM, BIOS, save, ELF, MAP, test NDS 및 진단 파일은 공개되지 않았습니다. 공개 자산은 ZIP 하나입니다.
 
 ## 자동 검증과 실기 대기열
 

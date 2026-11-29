@@ -1,5 +1,8 @@
 # GBARunner3 Custom v0.1.8 hardware test candidate
 
+This record describes the pattern-based v0.1.8 test build. The later
+[v0.2.0 stable release](custom-v0.2.0.md) uses direct FLASH1M commands.
+
 ## Emerald Seaglass v3.0
 
 On v0.1.7 the game read 0xFFFF when querying its FLASH1M V103 chip. It cleared the callback responsible for drawing the first screen, leaving the game viewport white. This driver has a different instruction sequence at three of the eight flash operations recognized in v0.1.7. The candidate recognizes either complete set of eight before installing the existing flash handlers. It uses the settings shipped with v0.1.7.
@@ -25,4 +28,4 @@ The linked regression suite passed 89 cases, including complete profiles, every 
 
 Back up the current NDS and matching save and RTC files. Install the candidate NDS where the launcher expects it and merge the supplied configs into /_gba/configs. Keep your own BIOS at /_gba/bios.bin. Use a separately named ROM copy and a test save. Record the device, launcher version, first launch, title, New Game and whether normal saving followed by relaunching and selecting Continue restores the saved position. Restore the v0.1.7 NDS and your backup to roll back.
 
-Prerelease publication awaits the maintainer's hardware result. The stable download remains custom-v0.1.7.
+This candidate remained a hardware test. See the v0.2.0 release record for the subsequent hardware result on the direct FLASH1M build.

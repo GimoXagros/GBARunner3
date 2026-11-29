@@ -1,7 +1,7 @@
 # GBARunner3 work list
 
-Current release status: 2026-10-02. Recommended stable:
-[custom-v0.1.5](https://github.com/GimoXagros/GBARunner3/releases/tag/custom-v0.1.5).
+The recommended stable release is [v0.2.0](docs/releases/custom-v0.2.0.md).
+Its release record covers FLASH1M support and current hardware and emulator results.
 This is a maintenance work list, not a live query of upstream issues.
 
 ## Completed through v0.1.5
@@ -47,7 +47,7 @@ snapshot (95 issues open at that time) and accumulated pre-v0.1.5 release notes.
 Its issue states, checkboxes, branch/PR labels, "current" wording and hardware
 claims describe those historical baselines only. It is retained as investigation
 evidence, not a current upstream issue inventory. In particular, PR #16 is now
-merged, PR #5/#6 are superseded, and v0.1.5 is the current stable release. The
+merged, PR #5/#6 are superseded, and v0.1.5 was the stable release at that date. The
 completed/current sections above take precedence for this fork's release status.
 No linked upstream issue is claimed closed by this cleanup.
 
@@ -80,16 +80,16 @@ input and route have not been verified on rc5.
 - [ ] Root cause of the originally reported flicker remains unproven. No generic
   display/IRQ production fix is claimed or required for this observed recovery.
 
-The following RC1 checklist is historical; current stable is `custom-v0.1.3`.
+The following RC1 checklist is historical; its stable baseline was `custom-v0.1.3`.
 
 ### custom-v0.1.3-rc1 release status
 
 - [x] Audit release base `504a2d67177d6e4432c51addfeabaa07b9996654` and prepare
   RC documentation without changing runtime, configs or submodule revisions.
-- [x] Publish [custom-v0.1.3-rc1](https://github.com/GimoXagros/GBARunner3/releases/tag/custom-v0.1.3-rc1)
+- [x] Publish [custom-v0.1.3-rc1](https://github.com/GimoXagros/GBARunner3/tree/custom-v0.1.3-rc1)
   as a Pre-release after required build/test gates; independently downloaded and
   verified its public ZIP. Exact source, workflow and hashes are recorded in
-  [historical release page](https://github.com/GimoXagros/GBARunner3/releases/tag/custom-v0.1.3-rc1).
+  [historical build record](docs/history/custom-build-history.md).
   This completion record is a documentation update after the immutable RC tag.
 - [ ] Complete new RC hardware validation: B8CJ slot selection after Save Slot,
   intro, gameplay, save, restart and load; RTC cold start and interrupted-write

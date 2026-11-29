@@ -1,36 +1,29 @@
 # Releases and tags
 
-Current recommended stable: [custom-v0.1.7](custom-v0.1.7.md).
-Download [GBARunner3-Custom.zip](https://github.com/GimoXagros/GBARunner3/releases/download/custom-v0.1.7/GBARunner3-Custom.zip).
+Download [GBARunner3-Custom.zip](https://github.com/GimoXagros/GBARunner3/releases/latest/download/GBARunner3-Custom.zip)
+for the latest stable version. The [v0.2.0 release record](custom-v0.2.0.md)
+summarizes the FLASH1M, RTC and storage changes and the physical-device and
+emulator results.
 
-## Release history
-
-Historical releases retain their original assets, tag targets and stable/prerelease
-classification. Their original notes describe evidence at publication time, not
-current recommendations. Prefer v0.1.7; v0.1.6 remains the immediate rollback option.
+## Stable release history
 
 | Release | Role |
 | --- | --- |
-| [custom-v0.1.7](https://github.com/GimoXagros/GBARunner3/releases/tag/custom-v0.1.7) | Current stable / recommended |
-| [custom-v0.1.6](https://github.com/GimoXagros/GBARunner3/releases/tag/custom-v0.1.6) | Previous stable / rollback |
-| [custom-v0.1.5](https://github.com/GimoXagros/GBARunner3/releases/tag/custom-v0.1.5) | Historical release / rollback |
-| [custom-v0.1.4](https://github.com/GimoXagros/GBARunner3/releases/tag/custom-v0.1.4) | Historical release / rollback |
-| [custom-v0.1.3-rc3](https://github.com/GimoXagros/GBARunner3/releases/tag/custom-v0.1.3-rc3) | Historical prerelease / superseded |
-| [custom-v0.1.3](https://github.com/GimoXagros/GBARunner3/releases/tag/custom-v0.1.3) | Historical release / rollback |
-| [custom-v0.1.3-rc2](https://github.com/GimoXagros/GBARunner3/releases/tag/custom-v0.1.3-rc2) | Historical prerelease / superseded |
-| [custom-v0.1.2](https://github.com/GimoXagros/GBARunner3/releases/tag/custom-v0.1.2) | Historical release / rollback |
-| [custom-v0.1.3-rc1](https://github.com/GimoXagros/GBARunner3/releases/tag/custom-v0.1.3-rc1) | Historical prerelease / superseded |
-| [custom-v0.1.1](https://github.com/GimoXagros/GBARunner3/releases/tag/custom-v0.1.1) | Historical release / rollback |
-| [custom-v0.1.0-rc5](https://github.com/GimoXagros/GBARunner3/releases/tag/custom-v0.1.0-rc5) | Historical release / rollback |
-| [custom-v0.1.0-rc1](https://github.com/GimoXagros/GBARunner3/releases/tag/custom-v0.1.0-rc1) | Historical prerelease / superseded |
+| [v0.2.0](https://github.com/GimoXagros/GBARunner3/releases/tag/custom-v0.2.0) | Recommended stable |
+| [v0.1.7](https://github.com/GimoXagros/GBARunner3/releases/tag/custom-v0.1.7) | Previous stable / rollback |
+| [v0.1.6](https://github.com/GimoXagros/GBARunner3/releases/tag/custom-v0.1.6) | Historical stable |
+| [v0.1.5](https://github.com/GimoXagros/GBARunner3/releases/tag/custom-v0.1.5) | Historical stable |
+| [v0.1.4](https://github.com/GimoXagros/GBARunner3/releases/tag/custom-v0.1.4) | Historical stable |
+| [v0.1.3](https://github.com/GimoXagros/GBARunner3/releases/tag/custom-v0.1.3) | Historical stable |
+| [v0.1.2](https://github.com/GimoXagros/GBARunner3/releases/tag/custom-v0.1.2) | Historical stable |
+| [v0.1.1](https://github.com/GimoXagros/GBARunner3/releases/tag/custom-v0.1.1) | Historical stable |
+| [v0.1.0-rc5](https://github.com/GimoXagros/GBARunner3/releases/tag/custom-v0.1.0-rc5) | Historical stable |
 
-## Tags without a GitHub Release
-
-`custom-v0.1.0-rc2` and `custom-v0.1.0-rc4` are historical candidate source tags.
-They are not supported current downloads. `archive/rtc-persistence-prototype`
-and `archive/kh-save-select-investigation-2026-09-05` preserve investigation
-history; neither is a release. These refs are retained so old links and source
-identities remain recoverable. No existing tag is moved, renamed or reused.
+The v0.1.0-rc5 entry was published as a stable release despite its tag name.
+For the earlier candidate work, see the [features carried forward in v0.2.0](custom-v0.2.0.md#features-carried-forward-from-earlier-candidates),
+the [RC3 storage validation record](custom-v0.1.3-rc3.md), and the [v0.1.8
+hardware test record](custom-v0.1.8-hardware-test.md). Candidate tags preserve
+the original source. The `archive/` tags preserve investigation snapshots.
 
 ## Branch policy
 
