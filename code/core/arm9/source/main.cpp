@@ -233,7 +233,8 @@ BOOT_EWRAM static void disableSramWrites(void)
     memu_setStore32Handler(0xF, memu_store32Undefined);
 }
 
-BOOT_EWRAM static void handleSave(const char* savePath)
+// Returns whether the guest executes the original FLASH1M driver.
+BOOT_EWRAM static bool handleSave(const char* savePath)
 {
     const auto& gameSettings = gAppSettingsService.GetAppSettings().gameSettings;
     if (gameSettings.saveType == GbaSaveType::None)
@@ -241,7 +242,7 @@ BOOT_EWRAM static void handleSave(const char* savePath)
         gLogger->Log(LogLevel::Debug, "Save Type: None\n");
         disableSramReads();
         disableSramWrites();
-        return;
+        return false;
     }
 
     u32 tagRomAddress;
@@ -264,7 +265,7 @@ BOOT_EWRAM static void handleSave(const char* savePath)
             memu_setStore16Handler(region, memu_store16FlashBus);
             memu_setStore32Handler(region, memu_store32FlashBus);
         }
-        return;
+        return true;
     }
 
     if (saveTypeInfo)
@@ -293,6 +294,7 @@ BOOT_EWRAM static void handleSave(const char* savePath)
     {
         sav_persistenceFault();
     }
+    return false;
 }
 
 BOOT_EWRAM
@@ -380,10 +382,13 @@ BOOT_EWRAM static void setupJit()
     }
 }
 
-static void setupWramInstructionCache()
+static void setupWramInstructionCache(bool directFlash)
 {
     const auto& runSettings = gAppSettingsService.GetAppSettings().runSettings;
-    mpu_setRegionInstructionCacheEnable(MPU_REGION_GBA_IWRAM, runSettings.enableWramInstructionCache);
+    // Original flash drivers copy different Thumb loops to the same IWRAM
+    // stack address. The instruction fetch and the abort decoder must see
+    // the same halfword after the guest replaces a loop.
+    mpu_setRegionInstructionCacheEnable(MPU_REGION_GBA_IWRAM, runSettings.enableWramInstructionCache && !directFlash);
     mpu_setRegionInstructionCacheEnable(MPU_REGION_GBA_EWRAM, runSettings.enableWramInstructionCache);
 }
 
@@ -393,10 +398,10 @@ static void setupRomInstructionCache()
     mpu_setRegionInstructionCacheEnable(MPU_REGION_MAIN_MEMORY_GBA_ROM, runSettings.enableRomInstructionCache);
 }
 
-static void setupIWramDataCache()
+static void setupIWramDataCache(bool directFlash)
 {
     const auto& runSettings = gAppSettingsService.GetAppSettings().runSettings;
-    mpu_setRegionDataCacheEnable(MPU_REGION_GBA_IWRAM, runSettings.enableIWramDataCache);
+    mpu_setRegionDataCacheEnable(MPU_REGION_GBA_IWRAM, runSettings.enableIWramDataCache && !directFlash);
     mpu_setRegionDataBufferability(MPU_REGION_GBA_IWRAM, false);
 }
 
@@ -561,7 +566,7 @@ extern "C" void gbaRunnerMain(int argc, char* argv[])
     if (rtcLoadStatus != RtcPersistence::LoadStatus::Ready &&
         rtcLoadStatus != RtcPersistence::LoadStatus::FreshInitialized)
         rtc_persistenceFault(rtcLoadStatus);
-    handleSave(savePath.get());
+    const bool directFlash = handleSave(savePath.get());
     SelfModifyingPatches().ApplyPatches(gAppSettingsService.GetAppSettings().runSettings);
 
     waitSplashScreenAnimation();
@@ -592,9 +597,9 @@ extern "C" void gbaRunnerMain(int argc, char* argv[])
     dc_flushRange((void*)ROM_LINEAR_DS_ADDRESS, ROM_LINEAR_SIZE);
     dc_flushRange(gGbaBios, sizeof(gGbaBios));
     ic_invalidateAll();
-    setupWramInstructionCache();
+    setupWramInstructionCache(directFlash);
     setupRomInstructionCache();
-    setupIWramDataCache();
+    setupIWramDataCache(directFlash);
     setupEWramDataCache();
     setupArm9Clock();
 
