@@ -101,6 +101,4 @@ load, full playthrough, and a wider title matrix. The combined N change does not
 separately establish whether either backing-address repair or unmap ordering
 alone would have been sufficient.
 
-The full diagnostic history is preserved by annotated tag
-`archive/kh-save-select-investigation-2026-09-05`; it is not part of the release
-source.
+The [final diagnostic commit](https://github.com/GimoXagros/GBARunner3/commit/5b92f70216c6a7b730b3ea29427439dcaa28802b) contains the full investigation history.

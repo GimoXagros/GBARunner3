@@ -132,17 +132,16 @@ has an open fork PR.
 | `feature/user-ldm-stm-without-nop` | `445e3e4` | `f9b071f` | 1/186 | 1 | none | upstream branch | same upstream | DELETE | no fork-only history |
 | `dragon-quest-monsters-experiment` | `6ea798c` | `9e7707e` | 1/230 | 1 | none | upstream branch | same upstream | DELETE | no fork-only history |
 
-The canonical annotated archive tag is
-`archive/kh-save-select-investigation-2026-09-05` at `5b92f70`; that tip contains
-the other two diagnostic branch tips. The tag is not a release tag.
+At the time of the audit, `archive/kh-save-select-investigation-2026-09-05` pointed to the
+[final investigation commit](https://github.com/GimoXagros/GBARunner3/commit/5b92f70216c6a7b730b3ea29427439dcaa28802b), which includes the two earlier diagnostic branches.
 
 ## Local worktrees
 
 | Local branch | Tip | Worktree | State | Preservation | Action |
 | --- | --- | --- | --- | --- | --- |
 | `chore/pre-next-task-maintenance` | PR head | maintenance | documentation changes | maintenance PR | remove after merge |
-| `custom/rtc-romhack-compat` | `e8b5567` | custom | clean | `archive/rtc-persistence-prototype` | remove after tag check |
-| `custom/rtc-romhack-compat-rc4` | `6691cb3` | rc4 | clean | `custom-v0.1.0-rc4` | remove after tag check |
+| `custom/rtc-romhack-compat` | `e8b5567` | custom | clean | [`archive/rtc-persistence-prototype`](https://github.com/GimoXagros/GBARunner3/commit/e8b5567461f76960d5f34c3396f3c8620fee0644) | remove after tag check |
+| `custom/rtc-romhack-compat-rc4` | `6691cb3` | rc4 | clean | [`custom-v0.1.0-rc4`](https://github.com/GimoXagros/GBARunner3/commit/6691cb37a0d1d4bcc5478286da2c792840c852ad) | remove after tag check |
 | `custom/rtc-romhack-compat-rc5` | `07647c2` | rc5 | clean | `custom-v0.1.1` and v0.1.2 ancestry | remove after tag check |
 | `develop` | `ecaa817` | none | upstream-tracking | `origin/develop` | KEEP |
 | `fix/hicode-cache-invalidation-coherence` | `38e3dcc` | hicode-fix | untracked Python cache | v0.1.2 | KEEP unchanged |

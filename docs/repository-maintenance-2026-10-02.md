@@ -8,7 +8,7 @@ not runtime code, configs, submodules, existing tag targets or release assets.
 ## Completed topic branches selected for removal
 
 All 13 old topic branches were checked before removal. Ten heads are ancestors
-of develop; the diagnostic branch is preserved by its existing RC2 tag. The two
+of develop. The RC2 tag recorded the diagnostic branch head at the time. The two
 superseded unmerged drafts remain accessible through closed PR #5/#6 head refs,
 verified against the exact SHAs below. Their code is not merged into develop.
 A verified complete local Git bundle and remote metadata snapshot were created
@@ -22,7 +22,7 @@ before cleanup. Existing local worktrees were not removed.
 | `fix/rtc-bcd-time-conversion` | `22fb48dfeca7575804476abf5f1a5c2a707ae606` | Merged into develop |
 | `fix/save-io-recovery-v2` | `ac4480c1890a85bdd12d5a64283c7fbafbe2273e` | Merged into develop |
 | `fix/storage-transaction-result-channel` | `b38eaf867634b3fb88b9d5dd3e23121579947fff` | Merged into develop |
-| `investigate/v013rc1-display-flicker` | `fd7018c27e9aa655e56004592f096698a1f08bce` | Preserved by tag custom-v0.1.3-rc2 |
+| `investigate/v013rc1-display-flicker` | `fd7018c27e9aa655e56004592f096698a1f08bce` | [RC2 diagnostic source](https://github.com/GimoXagros/GBARunner3/commit/fd7018c27e9aa655e56004592f096698a1f08bce) |
 | `release/custom-v0.1.3-rc3` | `5cb2111be1d3893ad2a31a11a22860dc613645e9` | Merged into develop |
 | `release/custom-v0.1.3` | `4384f20188ecb03f46e200db371a1dd63debfdec` | Merged into develop |
 | `release/custom-v0.1.4` | `e603bc30c33542c17137ed23eb63247497c2ca4d` | Merged into develop |
@@ -35,7 +35,7 @@ before cleanup. Existing local worktrees were not removed.
 All 14 pre-existing tags and all ten releases are retained. Historical release
 notes point to v0.1.5 while keeping the original evidence below the notice.
 Old versions retain their original stable/prerelease flags; only v0.1.5 is Latest.
-The release index distinguishes source-only and archive tags from downloads.
+For the current tags and historical source links, see the [release index](releases/README.md).
 
 README is the current user entry point. CUSTOM_BUILD is a short navigation page;
 its historical records are consolidated under docs/history. TODO distinguishes

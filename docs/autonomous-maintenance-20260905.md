@@ -91,8 +91,8 @@ No force push or history rewrite was performed.
 No game-specific runtime workaround was added.
 
 Merged branches are deleted only after merge-tip ancestry and absence of an open
-PR are verified. Draft save branches remain. Existing investigation branches,
-release tags and archive tags are preserved.
+PR are verified. That cleanup retained the draft save branches, investigation branches, release tags
+and archive tags. See the [release index](releases/README.md) for the current list.
 
 Recommended next step: design the bounded save-write error/acknowledgment and
 retry state transition using PR #6's deterministic fault matrix, including ARM7
