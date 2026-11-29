@@ -10,7 +10,7 @@ import json
 from pathlib import Path
 import struct
 
-from unicorn import Uc, UC_ARCH_ARM, UC_MODE_ARM, UC_HOOK_CODE, UC_HOOK_MEM_READ
+from unicorn import Uc, UC_ARCH_ARM, UC_MODE_ARM, UC_HOOK_CODE, UC_HOOK_MEM_READ, UC_HOOK_MEM_WRITE
 from unicorn.arm_const import UC_ARM_REG_CPSR, UC_ARM_REG_PC, UC_ARM_REG_SP, UC_ARM_REG_LR
 from test_hicode_dispatch_elf import load_elf, REGS
 from test_rtc_loader_elf import find_symbol
@@ -20,6 +20,60 @@ IRQ_FLAGS = 0x04000214
 TIMER_IRQ = 1 << 5
 SAMPLE, OBJECT, STACK, RETURN = 0x02010020, 0x02011000, 0x02020000, 0x02012000
 DATE = bytes((0x24, 0x02, 0x29, 3, 0xA0, 0x45, 0x50))
+
+def check_serial_transfer(symbols, sections, read):
+    """Count SCK pulses at the DS serial port while the linked bit loops run."""
+    port = 0x04000138
+    cpu = Uc(UC_ARCH_ARM, UC_MODE_ARM)
+    for base, size in ((0x02000000, 0x1000000), (0x037C0000, 0x50000),
+                       (0x04000000, 0x2000)):
+        cpu.mem_map(base, size)
+    for base, data in sections:
+        cpu.mem_write(base, data)
+    cpu.mem_write(SAMPLE, bytes(len(DATE)) if read else DATE)
+    latch = 0
+    sent = []
+    received = 0
+    starts = stops = 0
+
+    def write_port(machine, access, address, size, value, _):
+        nonlocal latch, received, starts, stops
+        if value & 4 and not latch & 4:
+            assert value & 2, "RTC chip select asserted with clock low"
+            starts += 1
+        elif latch & 4 and not value & 4:
+            stops += 1
+        elif value & 4 and not value & 2:
+            assert latch & 2, "duplicate low write during a selected RTC transfer"
+            if value & 0x10:
+                sent.append(value & 1)
+            else:
+                assert read and received < 8 * len(DATE)
+                value |= (DATE[received // 8] >> (received % 8)) & 1
+                received += 1
+        # The input pin remains driven by the chip until the next sample.
+        elif not value & 0x10:
+            value = (value & ~1) | (latch & 1)
+        latch = value
+
+    def read_port(machine, access, address, size, value, _):
+        machine.mem_write(port, struct.pack("<H", latch))
+
+    cpu.hook_add(UC_HOOK_MEM_WRITE, write_port, begin=port, end=port + 1)
+    cpu.hook_add(UC_HOOK_MEM_READ, read_port, begin=port, end=port + 1)
+    cpu.reg_write(UC_ARM_REG_CPSR, 0xD3)
+    cpu.reg_write(UC_ARM_REG_SP, STACK)
+    cpu.reg_write(UC_ARM_REG_LR, RETURN)
+    for reg, value in zip(REGS, (0x26, SAMPLE, len(DATE))):
+        cpu.reg_write(reg, value)
+    fn = "rtc_readRegister" if read else "rtc_writeRegister"
+    cpu.emu_start(symbols[fn], RETURN, count=30000)
+    assert cpu.reg_read(UC_ARM_REG_PC) == RETURN and starts == stops == 1
+    expected = bytes((0xA6,)) if read else bytes((0x26,)) + DATE
+    bits = [(b >> i) & 1 for b in expected for i in range(8)]
+    assert sent == bits
+    assert received == (8 * len(DATE) if read else 0)
+    assert bytes(cpu.mem_read(SAMPLE, len(DATE))) == DATE
 
 
 def main():
@@ -34,6 +88,9 @@ def main():
     high_address = find_symbol(symbols, "sRtcTimerOverflows")
     thread_start = symbols["_ZN16ThreadIpcService5StartEv"]
     results = []
+    for reading in (False, True):
+        check_serial_transfer(symbols, sections, reading)
+        results.append(f"linked seven-byte RTC {'read' if reading else 'write'} has eight clocks per byte")
 
     def run(address, high=0, lows=(0,), pending=False, cpsr=0x1F):
         cpu = Uc(UC_ARCH_ARM, UC_MODE_ARM)
