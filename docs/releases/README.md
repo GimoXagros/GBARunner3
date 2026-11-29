@@ -18,7 +18,7 @@ emulator results.
 | [v0.1.2](https://github.com/GimoXagros/GBARunner3/releases/tag/custom-v0.1.2) | Historical stable |
 | [v0.1.1](https://github.com/GimoXagros/GBARunner3/releases/tag/custom-v0.1.1) | Includes the v0.1.0-rc1 and rc5 history |
 
-For the earlier candidate work, see the [features carried forward in v0.2.0](custom-v0.2.0.md#features-carried-forward-from-earlier-candidates),
+For the earlier candidate work, see the stable release notes linked above,
 the [RC3 storage validation record](custom-v0.1.3-rc3.md), and the [v0.1.8
 hardware test record](custom-v0.1.8-hardware-test.md). Candidate tags preserve
 the original source. The `archive/` tags preserve investigation snapshots.
