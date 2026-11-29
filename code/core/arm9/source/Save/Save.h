@@ -21,6 +21,10 @@ bool sav_initializeSave(const SaveTypeInfo* saveTypeInfo, const char* savePath);
 extern "C" {
 #endif
 
+u8 sav_flashReadByte(u32 offset);
+void sav_flashProgramByte(u32 offset, u8 value);
+void sav_flashEraseSectors(u32 first, u32 count);
+
 u8 sav_readSaveByteFromFile(u32 offset);
 void sav_writeSaveByteToFile(u32 offset, u8 data);
 void sav_flushSaveFile(void);

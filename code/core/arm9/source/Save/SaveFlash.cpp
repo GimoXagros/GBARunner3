@@ -392,20 +392,38 @@ static u16 eraseSectorV103(u16 sector)
         {{0x464FB5F0u, 0x464646D6u, 0x4F29B5C0u, 0x895B683Bu}, (void*)eraseSectorV103},
     };
     constexpr u32 count = sizeof(operations) / sizeof(operations[0]);
+    // A second V103 build changes the literal-pool distances in chip ID and
+    // program-sector, and schedules the verify-sector prologue differently.
+    static const u32 alternateId[4] = {0xB091B530u, 0x2201466Bu, 0x4B281D5Cu, 0x601C4928u};
+    static const u32 alternateVerifySector[4] = {0x2503B5F0u, 0x88224C21u, 0x432A0003u, 0x24808022u};
+    static const u32 alternateProgramSector[4] = {0x4657B5F0u, 0x4645464Eu, 0xB5E046DEu, 0x68234C2Eu};
+    static const u32* const alternate[count] = {
+        alternateId, operations[1].signature, alternateVerifySector, operations[3].signature,
+        operations[4].signature, alternateProgramSector, operations[6].signature, operations[7].signature,
+    };
     u16* sites[count];
-    for (u32 i = 0; i < count; ++i)
+    for (u32 variant = 0; variant < 2; ++variant)
     {
-        sites[i] = (u16*)mem_fastSearch16((const u32*)ROM_LINEAR_DS_ADDRESS,
-            ROM_LINEAR_SIZE, operations[i].signature);
-        if (!sites[i])
-            return false;
+        u32 found = 0;
+        for (; found < count; ++found)
+        {
+            const u32* signature = variant ? alternate[found] : operations[found].signature;
+            sites[found] = (u16*)mem_fastSearch16((const u32*)ROM_LINEAR_DS_ADDRESS,
+                ROM_LINEAR_SIZE, signature);
+            if (!sites[found])
+                break;
+        }
+        if (found == count)
+        {
+            for (u32 i = 0; i < count; ++i)
+            {
+                sav_swiTable[i] = operations[i].handler;
+                *sites[i] = SAVE_THUMB_SWI(i);
+            }
+            return true;
+        }
     }
-    for (u32 i = 0; i < count; ++i)
-    {
-        sav_swiTable[i] = operations[i].handler;
-        *sites[i] = SAVE_THUMB_SWI(i);
-    }
-    return true;
+    return false;
 }
 
 [[gnu::section(".ewram"), gnu::noinline]] bool flash_patch1MV103(const SaveTypeInfo* saveTypeInfo, FIL* romFile, u32 tagRomAddress, u8* tempBuffer)

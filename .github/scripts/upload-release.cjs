@@ -5,14 +5,20 @@ module.exports = async ({github, context}, readFile = require('node:fs/promises'
       !release?.id || context.ref !== `refs/tags/${release.tag_name}`) {
     throw new Error('Expected an existing published release and matching tag');
   }
-  const name = 'GBARunner3.zip';
+  const hardwareRelease = release.tag_name === 'custom-v0.2.0';
+  const name = hardwareRelease ? 'GBARunner3-Custom.zip' : 'GBARunner3.zip';
   const assets = await github.paginate(github.rest.repos.listReleaseAssets, {
     ...context.repo, release_id: release.id, per_page: 100,
   });
-  if (assets.some(asset => asset.name === name)) {
+  const existing = assets.find(asset => asset.name === name);
+  const data = await readFile(name);
+  if (existing) {
+    if (hardwareRelease) {
+      const sha = require('node:crypto').createHash('sha256').update(data).digest('hex');
+      if (existing.state === 'uploaded' && existing.size === data.length && existing.digest === `sha256:${sha}`) return;
+    }
     throw new Error('Refusing to overwrite an existing release asset');
   }
-  const data = await readFile(name);
   await github.rest.repos.uploadReleaseAsset({
     ...context.repo, release_id: release.id, name, data,
     headers: {'content-type': 'application/zip', 'content-length': data.length},

@@ -72,7 +72,7 @@ file_size_offset=offset(args.arm9,'FIL','obj')+offset(args.arm9,'FFOBJID','objsi
 shared_size_offset=offset(args.arm9,'gba_save_shared_t','saveDataSize')
 assert shared_size_offset==8 and offset(args.arm9,'gba_save_shared_t','saveState')==0
 
-for name in ('sSaveFileOpen',):
+for name in ('sSaveFileOpen', 'sFlashSectorDirty'):
     address=next(value for key,value in symbols.items() if key.endswith(name))
     assert 0x02000000<=address<0x02400000,(name,hex(address),'byte latch must not be VRAM-backed')
     passed(f'main-ram-byte-latch-{name}')
@@ -98,6 +98,44 @@ for width in (8,16,32):
         assert bytes(cpu.mem_read(symbols['gSaveData'],width//8))==bytes([0x79])*(width//8)
         assert cpu.mem_read(symbols['gGbaSaveShared'],1)==bytes([4 if initial_state==4 else 1]),(width,initial_state)
         passed(f'guest-sram-store-{width}-state-{initial_state}')
+
+# Run the guest memory handlers through their low-address dispatch entries.
+# The chip ID path stays entirely in linked production code.
+def bus_access(cpu, operation, width, address, value=0):
+    entry = symbols[f'memu_{operation}{width}FlashBus']
+    assert 0 < entry < 0x8000 and entry % 4 == 0
+    cpsr = 0x51  # FIQ mode with IRQ enabled on entry, like nested memory dispatch.
+    cpu.reg_write(UC_ARM_REG_CPSR, cpsr)
+    cpu.reg_write(UC_ARM_REG_SP, 0x0300f000)
+    cpu.reg_write(UC_ARM_REG_LR, 0x07000000)
+    preserved = REGS + SAVED[:4]
+    for i, reg in enumerate(preserved):
+        cpu.reg_write(reg, 0x12340000 + i)
+    cpu.reg_write(UC_ARM_REG_R8, address)
+    cpu.reg_write(UC_ARM_REG_R9, value)
+    cpu.emu_start(entry, 0x07000000, count=2000)
+    assert cpu.reg_read(UC_ARM_REG_PC) == 0x07000000
+    assert cpu.reg_read(UC_ARM_REG_CPSR) & 0xff == cpsr
+    assert cpu.reg_read(UC_ARM_REG_SP) == 0x0300f000
+    assert cpu.reg_read(UC_ARM_REG_R8) == address
+    assert all(cpu.reg_read(r) == 0x12340000 + i for i, r in enumerate(preserved))
+    return cpu.reg_read(UC_ARM_REG_R9)
+
+for base in (0x0e000000, 0x0f000000):
+    for width in (8, 16, 32):
+        cpu = machine(sections)
+        call(cpu, symbols['flash_busReset'])
+        for address, value in ((0x5555, 0xaa), (0x2aaa, 0x55), (0x5555, 0x90)):
+            shift = (address % (width // 8)) * 8
+            bus_access(cpu, 'store', width, base + address, value << shift)
+        for id_offset, chip_id in enumerate((0xc2, 0x09)):
+            assert bus_access(cpu, 'load', 8, base + id_offset) == chip_id
+            half = chip_id * 0x101
+            if id_offset:
+                half = (half >> 8) | ((half & 255) << 24)
+            assert bus_access(cpu, 'load', 16, base + id_offset) == half
+            assert bus_access(cpu, 'load', 32, base + id_offset) == chip_id * 0x01010101
+        passed(f'guest-flash1m-bus-id-{base:08x}-store{width}')
 
 def fixture(failure='',nitro=False):
     cpu=machine(sections)
@@ -208,27 +246,44 @@ operation_table = symbols['_ZZL22patchRecompiledFlash1MvE10operations']
 discover = symbols['_ZL22patchRecompiledFlash1Mv']
 sites = [0x02200800 + index * 32 for index in range(8)]
 table = symbols['sav_swiTable']
-handlers = []
-for missing in [*range(8), None]:
+cpu = machine(sections)
+entries = [bytes(cpu.mem_read(operation_table + i * 20, 20)) for i in range(8)]
+handlers = [struct.unpack_from('<I', entry, 16)[0] for entry in entries]
+original = [entry[:16] for entry in entries]
+alternate = original.copy()
+alternate[0] = bytes.fromhex('30b591b06b4601225c1d284b28491c60')
+alternate[2] = bytes.fromhex('f0b50325214c228803002a4322808024')
+alternate[5] = bytes.fromhex('f0b557464e464546de46e0b52e4c2368')
+
+def check_discovery(signatures, missing, expected, label):
     cpu = machine(sections)
     for index, site in enumerate(sites):
-        entry = bytes(cpu.mem_read(operation_table + index * 20, 20))
-        if missing is None:
-            handlers.append(struct.unpack_from('<I', entry, 16)[0])
         if index != missing:
-            cpu.mem_write(site, entry[:16])
+            cpu.mem_write(site, signatures[index])
     initial_rom = bytes(cpu.mem_read(sites[0], 256))
     initial_table = bytes(cpu.mem_read(table, 64))
-    assert call(cpu, discover, budget=1500000) == int(missing is None)
-    if missing is not None:
+    assert call(cpu, discover, budget=3000000) == int(expected), label
+    if not expected:
         assert cpu.mem_read(sites[0], 256) == initial_rom
         assert cpu.mem_read(table, 64) == initial_table
-        passed(f'recompiled-flash-incomplete-{missing}')
     else:
         assert struct.unpack('<8I', cpu.mem_read(table, 32)) == tuple(handlers)
         for i, site in enumerate(sites):
             assert cpu.mem_read(site, 2) == struct.pack('<H', 0xdf80 + i)
-        passed('recompiled-flash-complete')
+    passed(label)
+    return cpu
+
+for name, signatures in [('original', original), ('alternate', alternate)]:
+    for missing in range(8):
+        check_discovery(signatures, missing, False, f'recompiled-flash-{name}-missing-{missing}')
+    cpu = check_discovery(signatures, None, True, f'recompiled-flash-{name}-complete')
+
+for mask in range(1, 7):
+    mixed = original.copy()
+    for bit, site in enumerate((0, 2, 5)):
+        if mask & (1 << bit):
+            mixed[site] = alternate[site]
+    check_discovery(mixed, None, False, f'recompiled-flash-mixed-{mask}')
 
 # Exercise the installed guest ABI against a synthetic 128 KiB chip. The
 # nested byte-file SWIs are the seam; the handlers and guest buffers are real.

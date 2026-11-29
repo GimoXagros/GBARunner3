@@ -38,6 +38,7 @@ def main():
         uc.reg_write(UC_ARM_REG_SP, 0x02018000)
         uc.reg_write(UC_ARM_REG_LR, 0x02010004)
         uc.mem_write(0x04000006, struct.pack("<H", 32))
+        uc.mem_write(symbols["flashBusStackBase"], struct.pack("<I", 0xDEAD57AC))
         return uc
 
     def run(entry, endpoint, expected, mutation=False, uc=None):
@@ -62,7 +63,11 @@ def main():
             elif pc in callbacks:
                 sp = cpu.reg_read(UC_ARM_REG_SP)
                 assert sp % 8 == 0, f"misaligned C callback: {callbacks[pc]} SP={sp:08x}"
-                assert symbols["dtcmIrqStack"] + 4 <= sp < symbols["dtcmIrqStackEnd"]
+                if callbacks[pc] == "sav_writePendingFiles":
+                    assert symbols["flashBusStackBase"] + 4 <= sp < symbols["flashBusStackEnd"]
+                    assert cpu.reg_read(UC_ARM_REG_CPSR) & 0x80
+                else:
+                    assert symbols["dtcmIrqStack"] + 4 <= sp < symbols["dtcmIrqStackEnd"]
                 observed.append(callbacks[pc])
                 # An ABI-conforming callback may clobber every caller-saved reg.
                 for i in (0, 1, 2, 3, 12):
@@ -76,6 +81,7 @@ def main():
             assert observed == expected, (entry, observed, expected)
             assert [uc.reg_read(r) for r in REGS[:13]] == before, entry
             assert bytes(uc.mem_read(symbols["dtcmIrqStack"], 4)) == struct.pack("<I", 0xDEAD57AC)
+            assert bytes(uc.mem_read(symbols["flashBusStackBase"], 4)) == struct.pack("<I", 0xDEAD57AC)
         finally:
             uc.hook_del(handle)
         return uc

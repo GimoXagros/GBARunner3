@@ -21,6 +21,7 @@ void vm_enableNestedIrqs() {} void vm_disableNestedIrqs() {}
 struct TerminalSaveFault {};
 extern "C" [[noreturn]] void sav_persistenceFault() { throw TerminalSaveFault{}; }
 #include "production_save_io.h"
+#include "production_flash_bus.h"
 
 unsigned checks=0,failures=0;
 void check(const std::string& name,bool ok) { ++checks; failures+=!ok; std::cout<<name<<':'<<(ok?"PASS":"FAIL")<<'\n'; }
@@ -34,9 +35,86 @@ void resetMedia(FATFS& fs,const char* volume) {
     gRomGpioRtcStateDirty=0; fs={};
     if(f_mount(&fs,volume,1)!=FR_OK) throw std::runtime_error("synthetic mount failed");
 }
+void verifyFlashBus(FATFS& fs, const char* volume)
+{
+    const std::string label = std::string(volume) + "flash_bus_";
+    const std::string path = std::string(volume) + "/BUS.SAV";
+    SaveTypeInfo info{131072, SAVE_TYPE_FLASH1M_V103};
+    resetMedia(fs, volume);
+    if (!sav_initializeSave(&info, path.c_str())) throw std::runtime_error("FLASH1M setup");
+    flash_busReset();
+    auto command = [](u8 cmd) {
+        flash_busWrite8(0x0E005555, 0xAA);
+        flash_busWrite8(0x0E002AAA, 0x55);
+        flash_busWrite8(0x0E005555, cmd);
+    };
+    auto program = [&](u32 offset, u8 value) {
+        command(0xA0);
+        flash_busWrite8(offset, value);
+    };
+    auto selectBank = [&](u8 value) {
+        command(0xB0);
+        flash_busWrite8(0x0E000000, value);
+    };
+    auto erase = [&](u32 offset, u8 confirm) {
+        command(0x80);
+        flash_busWrite8(0x5555, 0xAA);
+        flash_busWrite8(0x2AAA, 0x55);
+        flash_busWrite8(offset, confirm);
+    };
+
+    command(0x90);
+    check(label+"id", flash_busRead8(0) == 0xC2 && flash_busRead8(1) == 0x09);
+    command(0xF0);
+    flash_busWrite8(0x5555, 0xAA);
+    flash_busWrite8(0x2AAB, 0x55);
+    flash_busWrite8(0x5555, 0xA0);
+    flash_busWrite8(0x4000, 0x30);
+    check(label+"bad_unlock", flash_busRead8(0x4000) == 0xFF);
+
+    const auto calls = driverCalls;
+    program(0x4000, 0xF0);
+    program(0x4000, 0x8F);
+    check(label+"program_bits", flash_busRead8(0x0F004000) == 0x80);
+    check(label+"deferred_write", driverCalls == calls && gGbaSaveShared.saveState == GBA_SAVE_STATE_WRITE);
+    selectBank(1);
+    check(label+"bank_isolation", flash_busRead8(0x4000) == 0xFF);
+    program(0x4000, 0x42);
+    selectBank(4);
+    check(label+"invalid_bank", flash_busRead8(0x4000) == 0x42);
+    program(0x8000, 0x17);
+    erase(0x4555, 0x30);
+    check(label+"sector_erase", flash_busRead8(0x4000) == 0xFF && flash_busRead8(0x8000) == 0x17);
+    program(0xFFFF, 0x96);
+    sav_writePendingFiles();
+    check(label+"flush", !sFlashSectorDirty && gGbaSaveShared.saveState == GBA_SAVE_STATE_CLEAN);
+
+    if (f_close(&gSaveFile) != FR_OK) throw std::runtime_error("flash close");
+    f_mount(nullptr, volume, 0);
+    sSaveFileOpen = false;
+    gSaveFile = {};
+    fs = {};
+    if (f_mount(&fs, volume, 1) != FR_OK || !sav_initializeSave(&info, path.c_str()))
+        throw std::runtime_error("flash restart");
+    flash_busReset();
+    check(label+"reload_bank0", flash_busRead8(0x4000) == 0x80);
+    selectBank(1);
+    check(label+"reload_bank1", flash_busRead8(0xFFFF) == 0x96 && flash_busRead8(0x8000) == 0x17);
+    erase(0x5555, 0x10);
+    sav_writePendingFiles();
+    check(label+"chip_erase", flash_busRead8(0xFFFF) == 0xFF && flash_busRead8(0x8000) == 0xFF);
+    selectBank(0);
+    check(label+"chip_erase_other_bank", flash_busRead8(0x4000) == 0xFF);
+    program(0x4000, 0x24);
+    failDriver = true;
+    check(label+"eviction_error", terminal([]{ flash_busRead8(0x6000); }) && sFlashSectorDirty && sFlashSector == 4);
+    failDriver = false;
+    f_mount(nullptr, volume, 0);
+}
+
 int main() {
     for(const char* volume:{"fat:","sd:"}) {
-        FATFS fs{}; const std::string path=std::string(volume)+"/TEST.SAV";
+        FATFS fs{}; verifyFlashBus(fs, volume); const std::string path=std::string(volume)+"/TEST.SAV";
         const std::string label=std::string(volume);
         for(u32 type:{SAVE_TYPE_SRAM_V113,SAVE_TYPE_EEPROM_V124,SAVE_TYPE_FLASH_V120,SAVE_TYPE_FLASH512_V133,SAVE_TYPE_FLASH1M_V103}) {
             const bool sram=(type&SAVE_TYPE_MASK)==SAVE_TYPE_SRAM;

@@ -10,14 +10,15 @@ by title, ROM revision, console mode, storage device and launcher.
 
 ## Current stable release
 
-Download [GBARunner3 Custom v0.1.7](https://github.com/GimoXagros/GBARunner3/releases/tag/custom-v0.1.7).
-This release recognizes a recompiled FLASH1M V103 save driver. Pokémon Lazarus
-v2.0 reached the title and new-game dialogue in an instrumented melonDS run.
-See the [test conditions and upgrade notes](docs/releases/custom-v0.1.7.md).
+Download [GBARunner3 Custom v0.2.0](https://github.com/GimoXagros/GBARunner3/releases/tag/custom-v0.2.0).
+Games tagged `FLASH1M_V102` or `FLASH1M_V103` can use their own flash drivers to
+read and write a 128 KiB save. This release also fixes the Emerald Seaglass
+Start menu and DS clock reads. See the [release notes](docs/releases/custom-v0.2.0.md)
+for installation, save compatibility and the tests performed on each game.
 
 ## Installation
 
-1. Download [GBARunner3-Custom.zip](https://github.com/GimoXagros/GBARunner3/releases/download/custom-v0.1.7/GBARunner3-Custom.zip) from the stable release page and check its hashes.
+1. Download [GBARunner3-Custom.zip](https://github.com/GimoXagros/GBARunner3/releases/download/custom-v0.2.0/GBARunner3-Custom.zip) from the stable release page and check its hashes.
    Back up existing `.sav`, `.g3rtc*` files and personal settings.
 2. Copy `GBARunner3.nds` to the location expected by your launcher.
 3. Compare and merge the included 304 `_gba/configs` files into `/_gba/configs`
@@ -50,28 +51,24 @@ not read `.g3rtc2`, and changes to legacy files can cause a later upgrade confli
 
 ## Hardware evidence and remaining limits
 
-The development branch also corrects delayed out-of-range BCD seconds after
-comparison with the GBA path of `ws-rtc-test`, and preserves weekdays across
-the guest calendar's century wrap. An ARM7 clock resets subsecond timing on
-time writes; version 3 RTC records preserve that phase and pending seconds.
-Version 2 records remain readable, but older builds stop on version 3 files;
-retain pre-upgrade backups for rollback. See the
-[protocol findings and remaining timing limits](docs/rtc-s3511a-protocol.md).
-This source change is not included in the existing v0.1.5 release files.
+The maintainer confirmed that Pokémon Emerald Seaglass v3.0 runs on a Nintendo
+2DS using the v0.2.0 application. The photos show Littleroot Town, a battle and
+the Start menu with SAVE selected and 10:01 PM displayed. In a separate test,
+both Emerald Seaglass v3.0 and Pokémon Lazarus v2.0 restored saved progress
+after a fresh launch in a locally corrected melonDS DS-mode core.
+[Hardware reports](https://github.com/GimoXagros/GBARunner3/issues/28) ·
+[Test conditions](docs/releases/custom-v0.2.0.md)
 
-On 2026-09-30 the user reported normal boot and saving on **3DS + DSpico** with
-the RTC candidate `22fb48dfeca7575804476abf5f1a5c2a707ae606`. In Pokemon Emerald,
-setting the clock, saving, exiting, waiting and restarting showed the expected
-elapsed time. v0.1.5 retains that runtime and changes the launcher banner.
+A game can set the cartridge clock independently of the console clock. Seaglass
+resets the cartridge clock when registering a new game, so the first reading
+can be midnight. Version 3 RTC records preserve the fraction of a second and
+pending seconds across restarts. Back up matching sidecars before downgrading.
+[RTC protocol and timing](docs/rtc-s3511a-protocol.md)
 
-This is user-reported evidence, not an independent hardware run. The final
-banner was not separately verified on that device. Exact wait duration and ROM
-hash were not supplied. Physical SD failure, power loss, legacy migration
-failure scenarios, other devices and full playthrough coverage remain unverified.
-Older title-specific checks do not establish additional v0.1.5 coverage; see
-[the release records](CUSTOM_BUILD.md) and [remaining work](TODO.md).
-
-A subsequent [hardware report for Pokémon Unbound v2.1.1.1](https://github.com/GimoXagros/GBARunner3/issues/28#issuecomment-7011919179) on **3DS + DSpico** confirmed that both the English and Korean versions passed the opening intro and saved in-game. In follow-up testing, the in-game clock correctly reflected the time set on the 3DS. After restarting the game, the save loaded successfully and the RTC remained functional. Later gameplay and a direct comparison with upstream remain unverified for Unbound. The exact GBARunner3 binary hash was not recorded for this test.
+Earlier 3DS + DSpico reports cover elapsed time in Pokémon Emerald and saving,
+reloading and clock operation in Pokémon Unbound v2.1.1.1. Those reports describe
+earlier builds. Other console setups, full playthroughs and physical storage
+failures still require testing. [Unbound hardware report](https://github.com/GimoXagros/GBARunner3/issues/28#issuecomment-7011919179)
 
 ## Configuration
 
@@ -98,7 +95,7 @@ separate from the supported pinned build.
 ```sh
 git clone --recursive https://github.com/GimoXagros/GBARunner3.git
 cd GBARunner3
-git checkout custom-v0.1.7
+git checkout custom-v0.2.0
 git submodule update --init --recursive
 docker run --rm -v "$PWD:/src" -w /src devkitpro/devkitarm:20241104 make -C code debug
 ```
