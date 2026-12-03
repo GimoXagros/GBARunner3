@@ -32,6 +32,7 @@
 #include "Peripherals/Sound/GbaSound9.h"
 #include "Patches/HarvestMoonPatches.h"
 #include "Patches/BadMixerPatch.h"
+#include "Patches/EmeraldExpansionStartup.h"
 #include "Application/Settings/AppSettingsService.h"
 #include "GbaHeader.h"
 #include "MemoryEmulator/MemoryLoadStore.h"
@@ -196,21 +197,24 @@ BOOT_EWRAM static void applyBiosJitPatches()
     gGbaBios[0x0134 >> 2] = 0xEE800090; // ldr pc, [r0, #-4] (jump to irq handler)
 }
 
-BOOT_EWRAM static void loadGbaRom(const char* romPath)
+BOOT_EWRAM static u32 loadGbaRom(const char* romPath)
 {
     UINT br;
     memset(&gFile, 0, sizeof(gFile));
     f_open(&gFile, romPath, FA_OPEN_EXISTING | FA_READ);
     sdc_init();
     f_read(&gFile, &gRomHeader, sizeof(GbaHeader), &br);
-    f_lseek(&gFile, ROM_LINEAR_GBA_ADDRESS - 0x08000000);
-    f_read(&gFile, (void*)ROM_LINEAR_DS_ADDRESS, ROM_LINEAR_SIZE, &br);
+    UINT linearBytes = 0;
+    if (f_lseek(&gFile, ROM_LINEAR_GBA_ADDRESS - 0x08000000) != FR_OK ||
+        f_read(&gFile, (void*)ROM_LINEAR_DS_ADDRESS, ROM_LINEAR_SIZE, &linearBytes) != FR_OK)
+        linearBytes = 0;
 
     HarvestMoonPatches().TryApplyPatches(gRomHeader.gameCode);
     if (BadMixerPatch().TryApplyPatch())
     {
         gLogger->Log(LogLevel::Debug, "Bad mixer patch applied\n");
     }
+    return linearBytes;
 }
 
 BOOT_EWRAM static void disableSramReads(void)
@@ -542,7 +546,7 @@ extern "C" void gbaRunnerMain(int argc, char* argv[])
     relocateGbaBios();
     applyBiosVmPatches();
     const char* romPath = argc > 1 ? argv[1] : DEFAULT_ROM_FILE_PATH;
-    loadGbaRom(romPath);
+    const u32 linearBytes = loadGbaRom(romPath);
     auto savePath = createSidecarPath(romPath, ".sav");
     auto rtcStatePath = createSidecarPath(romPath, ".g3rtc");
     auto rtcTempPath = createSidecarPath(romPath, ".g3rtc.tmp");
@@ -557,6 +561,9 @@ extern "C" void gbaRunnerMain(int argc, char* argv[])
         RtcPersistence::CalculateFnv1a(&gRomHeader, sizeof(gRomHeader))
     };
     loadGameSpecificSettings();
+    EmeraldExpansionStartup::AdjustJitSettings(
+        reinterpret_cast<const u8*>(ROM_LINEAR_DS_ADDRESS), linearBytes,
+        gAppSettingsService.GetAppSettings().runSettings);
     sav_initializeFileWriteScheduler();
     // Block legacy/conflicting RTC state before save initialization can create
     // or extend the game's .sav file, and before VM execution starts.

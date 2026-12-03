@@ -20,6 +20,10 @@ Nika Vea/VeaNika); it does not rewrite history or reassign contributions.
 For complete attribution, consult Git history, individual source-file notices,
 submodules and [LICENSE.md](LICENSE.md). No new license grant is implied.
 
+SeppNel identified the RHHEXP header and the shifted Emerald startup status
+register instructions in [upstream PR #213](https://github.com/Gericom/GBARunner3/pull/213).
+The fork adapts that detection to validate the loaded ROM and preserve custom JIT settings.
+
 
 ## Codex 작업 기록과 의존성 관리
 
