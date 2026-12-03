@@ -13,10 +13,13 @@ namespace
     constexpr u32 destination = 0x001B9780;
     constexpr u32 callbackSize = 172; // Original Thumb code and its literal pool.
     constexpr u32 callOffset = 0x2C;
+    constexpr u32 veneerOffset = 0xAE;
+    constexpr u32 targetOffset = 0xB4;
+    constexpr u32 relocatedSize = targetOffset + sizeof(u32);
     constexpr u32 divide = 0x001E460C;
-    constexpr u32 delta = divide - (destination + callOffset + 4);
+    constexpr u32 delta = veneerOffset - (callOffset + 4);
     static_assert(delta < (1 << 22) && (delta & 1) == 0);
-    static_assert((destination & SDC_BLOCK_MASK) + callbackSize <= SDC_BLOCK_SIZE);
+    static_assert((destination & SDC_BLOCK_MASK) + relocatedSize <= SDC_BLOCK_SIZE);
 
     [[gnu::section(".ewram"), gnu::noinline]]
     bool readAt(FIL& rom, u32 offset, void* data, UINT size)
@@ -29,7 +32,7 @@ namespace
     [[gnu::section(".ewram"), gnu::noinline]]
     bool isPadding(const u8* bytes)
     {
-        for (u32 i = 0; i < callbackSize; ++i)
+        for (u32 i = 0; i < relocatedSize; ++i)
             if (bytes[i] != 0xFF)
                 return false;
         return true;
@@ -69,7 +72,7 @@ void UnboundCloudBurst::TryRelocate(FIL& rom, u32 gameCode, u8* linearRom, u32 l
         linearRom[0x1E40AC] != 0xF7 || linearRom[0x1E40AD] != 0x46)
         return;
 
-    alignas(4) u16 copy[callbackSize / sizeof(u16)];
+    alignas(4) u16 copy[relocatedSize / sizeof(u16)];
     const auto previousOffset = f_tell(&rom);
     const bool recognized = readKnownCallback(rom, copy);
     if (f_lseek(&rom, previousOffset) != FR_OK || !recognized)
@@ -82,12 +85,18 @@ void UnboundCloudBurst::TryRelocate(FIL& rom, u32 gameCode, u8* linearRom, u32 l
     if (!isPadding(cacheCopy) || *callbackPointer != ROM_LINEAR_GBA_ADDRESS + callback + 1)
         return;
 
-    // The original far veneer only loads the same Thumb division target and branches to it.
+    // Retain the two-instruction veneer and its r3 write before the original
+    // division, including its zero-divisor path. The literals stay word aligned.
+    std::memset(copy + callbackSize / 2, 0xFF, relocatedSize - callbackSize);
     copy[callOffset / 2] = 0xF000 | ((delta >> 12) & 0x7FF);
     copy[callOffset / 2 + 1] = 0xF800 | ((delta >> 1) & 0x7FF);
-    std::memcpy(linearRom + destination, copy, callbackSize);
-    std::memcpy(cacheCopy, copy, callbackSize);
-    dc_flushRange(cacheCopy, callbackSize);
+    copy[veneerOffset / 2] = 0x4B01;     // ldr r3, [pc, #4]
+    copy[veneerOffset / 2 + 1] = 0x4718; // bx r3
+    const u32 divideThumb = ROM_LINEAR_GBA_ADDRESS + divide + 1;
+    std::memcpy(copy + targetOffset / 2, &divideThumb, sizeof(divideThumb));
+    std::memcpy(linearRom + destination, copy, relocatedSize);
+    std::memcpy(cacheCopy, copy, relocatedSize);
+    dc_flushRange(cacheCopy, relocatedSize);
     *callbackPointer = ROM_LINEAR_GBA_ADDRESS + destination + 1;
     dc_flushRange(callbackPointer, sizeof(*callbackPointer));
 }
