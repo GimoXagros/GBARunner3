@@ -190,6 +190,44 @@ def fixture(failure='',nitro=False):
     cpu.hook_add(UC_HOOK_CODE,hook)
     return cpu,disk,events
 
+# Run byte programming and polling through the linked dispatch for both banks,
+# mirrored apertures, bus widths, and caller IRQ states. The first change must
+# still schedule persistence. Subsequent writes may only clear bits.
+for bank, base, width, cpsr in product((0, 1), (0x0e000000, 0x0f000000), (8, 16, 32), (0x51, 0xd1)):
+    cpu, disk, events = fixture()
+    call(cpu, symbols['flash_busReset'])
+    def write(address, data):
+        lane = (address % (width // 8)) * 8
+        bus_access(cpu, 'store', width, base + address, data << lane, cpsr)
+    def command(data):
+        write(0x5555, 0xaa)
+        write(0x2aaa, 0x55)
+        write(0x5555, data)
+    command(0xb0)
+    write(0, bank)
+    put(cpu, symbols['sFlashSector'], bank * 16 + 5)
+    cpu.mem_write(symbols['sFlashSectorDirty'], b'\x00')
+    put(cpu, symbols['gGbaSaveShared'] + shared_size_offset, 0)
+    offset = 0x745
+    cpu.mem_write(symbols['gSaveData'] + offset, b'\xff')
+    slow = []
+    for name in ('flash_busWrite8', 'flash_busRead8'):
+        addr = symbols[name] & ~1
+        cpu.hook_add(UC_HOOK_CODE, lambda *args, name=name: slow.append(name), begin=addr, end=addr)
+    for value in (0xf0, 0xca):
+        command(0xa0)
+        write(0x5000 + offset, value)
+    assert cpu.mem_read(symbols['flashBus'], 1) == b'\x00'
+    assert cpu.mem_read(symbols['sFlashSectorDirty'], 1) == bytes([1 << (offset // 512)])
+    assert cpu.mem_read(symbols['gGbaSaveShared'], 1) == b'\x03'
+    assert cpu.mem_read(symbols['gSaveData'] + offset, 1) == b'\xc0'
+    result = bus_access(cpu, 'load', width, base + 0x15000 + offset, cpsr=cpsr)
+    assert result == {8: 0xc0, 16: 0xc00000c0, 32: 0xc0c0c0c0}[width]
+    assert not events
+    assert slow.count('flash_busWrite8') == (1 if cpsr & 0x80 else 8)
+    assert slow.count('flash_busRead8') == (0 if cpsr & 0x80 else 1)
+    passed(f'guest-flash1m-program-poll-bank{bank}-{base:08x}-width{width}-cpsr{cpsr:02x}')
+
 for failure in ('','seek','read','short-read'):
     for address in (0,32767,32768,0xFFFFFFFF):
         cpu,disk,events=fixture(failure)

@@ -36,8 +36,12 @@ static DWORD sClusterTable[64];
 // sector. Bus dispatch and VBlank are serialized with host IRQs masked.
 static constexpr u32 flashBlockSize = 512; // FatFs disk sector size
 static constexpr u32 flashBlocksPerSector = 4096 / flashBlockSize;
-static u32 sFlashSector;
-[[gnu::section(".ewram.bss")]] static u8 sFlashSectorDirty; // One bit per disk sector.
+// The IRQ-masked bus handler can complete an access to an already dirty block
+// without calling FatFs. These two symbols are its authoritative cache state.
+extern "C" {
+[[gnu::section(".ewram.bss")]] u32 sFlashSector;
+[[gnu::section(".ewram.bss")]] u8 sFlashSectorDirty; // One bit per disk sector.
+}
 static u32 sSkipSaveCheckInstruction;
 [[gnu::section(".ewram.bss")]] static bool sSaveFileOpen;
 // No error path returns to the guest or performs further filesystem I/O.
