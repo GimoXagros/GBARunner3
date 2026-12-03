@@ -17,22 +17,25 @@ const upload = require('../../.github/scripts/upload-release.cjs');
   await assert.rejects(upload({github, context: {...context, eventName: 'push'}}, read), /published/);
   await assert.rejects(upload({github, context: {...context, ref: 'refs/tags/wrong'}}, read), /matching/);
   assert.equal(calls.length, 1);
-  const stable = {...context, ref: 'refs/tags/custom-v0.2.0', payload: {action: 'published',
-    release: {id: 456, tag_name: 'custom-v0.2.0', prerelease: false, draft: false}}};
-  const name = 'GBARunner3-Custom.zip';
-  const data = Buffer.from('tested binary package');
-  const readStable = async path => { assert.equal(path, name); return data; };
-  github.paginate = async () => [];
-  await upload({github, context: stable}, readStable);
-  assert.equal(calls.length, 2);
-  assert.equal(calls[1].name, name);
-  const digest = 'sha256:' + require('node:crypto').createHash('sha256').update(data).digest('hex');
-  const existing = {name, size: data.length, state: 'uploaded', digest};
-  github.paginate = async () => [existing];
-  await upload({github, context: stable}, readStable);
-  assert.equal(calls.length, 2);
-  github.paginate = async () => [{...existing, digest: 'sha256:other'}];
-  await assert.rejects(upload({github, context: stable}, readStable), /overwrite/);
-  assert.equal(calls.length, 2);
+  for (const tag of ['custom-v0.2.0', 'custom-v0.2.1']) {
+    calls = [calls[0]];
+    const stable = {...context, ref: `refs/tags/${tag}`, payload: {action: 'published',
+      release: {id: 456, tag_name: tag, prerelease: false, draft: false}}};
+    const name = 'GBARunner3-Custom.zip';
+    const data = Buffer.from('tested binary package');
+    const readStable = async path => { assert.equal(path, name); return data; };
+    github.paginate = async () => [];
+    await upload({github, context: stable}, readStable);
+    assert.equal(calls.length, 2);
+    assert.equal(calls[1].name, name);
+    const digest = 'sha256:' + require('node:crypto').createHash('sha256').update(data).digest('hex');
+    const existing = {name, size: data.length, state: 'uploaded', digest};
+    github.paginate = async () => [existing];
+    await upload({github, context: stable}, readStable);
+    assert.equal(calls.length, 2);
+    github.paginate = async () => [{...existing, digest: 'sha256:other'}];
+    await assert.rejects(upload({github, context: stable}, readStable), /overwrite/);
+    assert.equal(calls.length, 2);
+  }
   console.log('PASS: existing-release upload and overwrite/event/tag guards (mocked)');
 })();

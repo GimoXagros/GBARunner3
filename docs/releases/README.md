@@ -1,16 +1,15 @@
 # Releases and tags
 
 Download [GBARunner3-Custom.zip](https://github.com/GimoXagros/GBARunner3/releases/latest/download/GBARunner3-Custom.zip)
-for the latest stable version. The [v0.2.0 release record](custom-v0.2.0.md)
-summarizes the FLASH1M, RTC and storage changes and the physical-device and
-emulator results.
+for the latest stable version. The [v0.2.1 release record](custom-v0.2.1.md) covers saving, audio and Cloud Burst on 2DS with DSpico.
 
 ## Stable release history
 
 | Release | Role |
 | --- | --- |
-| [v0.2.0](https://github.com/GimoXagros/GBARunner3/releases/tag/custom-v0.2.0) | Recommended stable |
-| [v0.1.7](https://github.com/GimoXagros/GBARunner3/releases/tag/custom-v0.1.7) | Previous stable / rollback |
+| [v0.2.1](https://github.com/GimoXagros/GBARunner3/releases/tag/custom-v0.2.1) | Recommended stable |
+| [v0.2.0](https://github.com/GimoXagros/GBARunner3/releases/tag/custom-v0.2.0) | Previous stable / rollback |
+| [v0.1.7](https://github.com/GimoXagros/GBARunner3/releases/tag/custom-v0.1.7) | Historical stable |
 | [v0.1.6](https://github.com/GimoXagros/GBARunner3/releases/tag/custom-v0.1.6) | Historical stable |
 | [v0.1.5](https://github.com/GimoXagros/GBARunner3/releases/tag/custom-v0.1.5) | Historical stable |
 | [v0.1.4](https://github.com/GimoXagros/GBARunner3/releases/tag/custom-v0.1.4) | Includes the v0.1.3-rc1, rc2 and rc3 history |
@@ -20,7 +19,7 @@ emulator results.
 
 For the earlier candidate work, see the stable release notes linked above,
 the [RC3 storage validation record](custom-v0.1.3-rc3.md), and the [v0.1.8
-hardware test record](custom-v0.1.8-hardware-test.md). The public tag list contains the eight stable releases above.
+hardware test record](custom-v0.1.8-hardware-test.md). The public tag list contains the stable releases above.
 
 ### Historical test sources
 

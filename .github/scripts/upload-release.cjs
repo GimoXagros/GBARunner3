@@ -5,7 +5,7 @@ module.exports = async ({github, context}, readFile = require('node:fs/promises'
       !release?.id || context.ref !== `refs/tags/${release.tag_name}`) {
     throw new Error('Expected an existing published release and matching tag');
   }
-  const hardwareRelease = release.tag_name === 'custom-v0.2.0';
+  const hardwareRelease = ['custom-v0.2.0', 'custom-v0.2.1'].includes(release.tag_name);
   const name = hardwareRelease ? 'GBARunner3-Custom.zip' : 'GBARunner3.zip';
   const assets = await github.paginate(github.rest.repos.listReleaseAssets, {
     ...context.repo, release_id: release.id, per_page: 100,
