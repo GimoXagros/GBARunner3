@@ -22,6 +22,8 @@ u32 REG_IPCSYNC;
 bool gIrqYieldingEnabled=false, failDriver=false, driverCalled=false;
 bool deferCommand=false, commandQueued=false;
 unsigned driverCalls=0, invalidations=0;
+u32 watchedWriteSector=UINT32_MAX;
+unsigned watchedSectorWrites=0;
 unsigned failAtCall=UINT32_MAX;
 std::function<void()> onPoll;
 unsigned pollDelay=0, pollEntries=0;
@@ -54,6 +56,8 @@ bool driverRead(u32 sector,u32 count,void* data) {
 }
 bool driverWrite(u32 sector,u32 count,const void* data) {
     driverCalled=true; ++driverCalls;
+    if (watchedWriteSector >= sector && watchedWriteSector - sector < count)
+        ++watchedSectorWrites;
     if(failDriver) return false;
     std::memcpy(disk.data()+sector*512,data,count*512); return true;
 }

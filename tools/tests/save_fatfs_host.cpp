@@ -79,6 +79,8 @@ void verifyFlashWriteback(FATFS& fs, const char* volume, bool frequentCheckpoint
     if (!sav_initializeSave(&info, path.c_str())) throw std::runtime_error("FLASH1M setup");
     flash_busReset();
     flashIo = {};
+    watchedWriteSector = gSaveFile.dir_sect;
+    watchedSectorWrites = 0;
     const unsigned firstCall = driverCalls;
     const u32 interval = frequentCheckpoints ? 512 : 4 * 4096;
     for (u32 offset = 0; offset < expected.size(); ++offset) {
@@ -91,6 +93,8 @@ void verifyFlashWriteback(FATFS& fs, const char* volume, bool frequentCheckpoint
               << " syncs=" << flashIo.syncs << " device_calls=" << driverCalls - firstCall << '\n';
     check(label+"_writes_only_modified_blocks", flashIo.bytes == expected.size());
     check(label+"_one_sync_per_checkpoint", flashIo.syncs == expected.size() / interval);
+    check(label+"_no_unchanged_directory_writes", watchedSectorWrites == 0);
+    watchedWriteSector = UINT32_MAX;
 
     // Discard file and cache objects without f_close, which would sync them.
     // Read the actual persisted file through a fresh mount.
@@ -132,6 +136,38 @@ void verifyFlashSyncAfterEviction(FATFS& fs, const char* volume) {
     const unsigned beforeCalls = driverCalls;
     check(label+"fault_stays_latched", terminal([]{ sav_writePendingFiles(); }) &&
           rtcCalls == beforeRtc && driverCalls == beforeCalls && flashIo.syncs == 1);
+    f_mount(nullptr, volume, 0);
+}
+
+// f_sync must keep a directory sector already dirtied by another file and
+// must still publish genuine changes to the synchronized file's size.
+void verifyDirectorySync(FATFS& fs, const char* volume) {
+    resetMedia(fs, volume);
+    const std::string label = std::string(volume) + "directory_sync_";
+    const std::string path = std::string(volume) + "/FIRST.BIN";
+    const std::string otherPath = std::string(volume) + "/SECOND.BIN";
+    FIL first{}, other{};
+    UINT written = 0;
+    const u8 byte = 0x75;
+    if (f_open(&first, path.c_str(), FA_CREATE_NEW | FA_WRITE) != FR_OK ||
+        f_write(&first, &byte, 1, &written) != FR_OK || written != 1 || f_sync(&first) != FR_OK ||
+        f_open(&other, otherPath.c_str(), FA_CREATE_NEW | FA_WRITE) != FR_OK ||
+        f_lseek(&first, 0) != FR_OK || f_write(&first, &byte, 1, &written) != FR_OK || written != 1)
+        throw std::runtime_error("directory sync setup");
+    check(label+"pending_sibling_entry", fs.wflag && fs.winsect == first.dir_sect);
+    watchedWriteSector = first.dir_sect;
+    watchedSectorWrites = 0;
+    check(label+"flush_pending_entry", f_sync(&first) == FR_OK && watchedSectorWrites == 1);
+    watchedSectorWrites = 0;
+    check(label+"publish_new_size", f_write(&first, &byte, 1, &written) == FR_OK && written == 1 &&
+          f_sync(&first) == FR_OK && watchedSectorWrites == 1);
+    watchedWriteSector = UINT32_MAX;
+    f_mount(nullptr, volume, 0);
+    fs = {};
+    FILINFO stat{};
+    check(label+"remount", f_mount(&fs, volume, 1) == FR_OK &&
+          f_stat(otherPath.c_str(), &stat) == FR_OK && stat.fsize == 0 &&
+          f_stat(path.c_str(), &stat) == FR_OK && stat.fsize == 2);
     f_mount(nullptr, volume, 0);
 }
 void verifyFlashBus(FATFS& fs, const char* volume)
@@ -201,6 +237,7 @@ void verifyFlashBus(FATFS& fs, const char* volume)
 int main() {
     for(const char* volume:{"fat:","sd:"}) {
         FATFS fs{};
+        verifyDirectorySync(fs, volume);
         verifyFlashWriteback(fs, volume, true);
         verifyFlashWriteback(fs, volume, false);
         verifyFlashSyncAfterEviction(fs, volume);
