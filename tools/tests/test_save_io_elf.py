@@ -208,20 +208,20 @@ for bank, base, width, cpsr in product((0, 1), (0x0e000000, 0x0f000000), (8, 16,
     put(cpu, symbols['sFlashSector'], bank * 16 + 5)
     cpu.mem_write(symbols['sFlashSectorDirty'], b'\x00')
     put(cpu, symbols['gGbaSaveShared'] + shared_size_offset, 0)
-    offset = 0x745
-    cpu.mem_write(symbols['gSaveData'] + offset, b'\xff')
+    byte_offset = 0x745
+    cpu.mem_write(symbols['gSaveData'] + byte_offset, b'\xff')
     slow = []
     for name in ('flash_busWrite8', 'flash_busRead8'):
         addr = symbols[name] & ~1
         cpu.hook_add(UC_HOOK_CODE, lambda *args, name=name: slow.append(name), begin=addr, end=addr)
     for value in (0xf0, 0xca):
         command(0xa0)
-        write(0x5000 + offset, value)
+        write(0x5000 + byte_offset, value)
     assert cpu.mem_read(symbols['flashBus'], 1) == b'\x00'
-    assert cpu.mem_read(symbols['sFlashSectorDirty'], 1) == bytes([1 << (offset // 512)])
+    assert cpu.mem_read(symbols['sFlashSectorDirty'], 1) == bytes([1 << (byte_offset // 512)])
     assert cpu.mem_read(symbols['gGbaSaveShared'], 1) == b'\x03'
-    assert cpu.mem_read(symbols['gSaveData'] + offset, 1) == b'\xc0'
-    result = bus_access(cpu, 'load', width, base + 0x15000 + offset, cpsr=cpsr)
+    assert cpu.mem_read(symbols['gSaveData'] + byte_offset, 1) == b'\xc0'
+    result = bus_access(cpu, 'load', width, base + 0x15000 + byte_offset, cpsr=cpsr)
     assert result == {8: 0xc0, 16: 0xc00000c0, 32: 0xc0c0c0c0}[width]
     assert not events
     assert slow.count('flash_busWrite8') == (1 if cpsr & 0x80 else 8)
