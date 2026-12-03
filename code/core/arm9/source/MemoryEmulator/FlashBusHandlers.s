@@ -75,6 +75,31 @@ flashBusStackEnd:
     tst r8, #1
     movne r9, r9, lsr #8
 .Lstore8FlashBus:
+    // In ordinary abort dispatch IRQs are already masked. The canonical
+    // unlock writes only advance the command phase; they cannot access FatFs.
+    mrs r10, cpsr
+    tst r10, #0x80
+    beq .LslowStore
+    ldr r10, =flashBusPhase
+    ldrb r11, [r10]
+    cmp r11, #1
+    bhi .LslowStore
+    adr r12, .LunlockKeys
+    ldr r12, [r12, r11, lsl #2]
+    mov r10, r8, lsl #16
+    cmp r10, r12, lsl #16
+    bne .LslowStore
+    eor r12, r9, r12, lsr #16
+    tst r12, #255
+    bne .LslowStore
+    ldr r10, =flashBusPhase
+    add r11, r11, #1
+    strb r11, [r10]
+    bx lr
+.LunlockKeys:
+    .word 0x00AA5555, 0x00552AAA
+
+.LslowStore:
     enterBus
     and r1, r9, #255
     mov r0, r8

@@ -6,6 +6,7 @@ This does not emulate SD durability, simultaneous CPUs or power-button timing.
 """
 import argparse
 import json
+from itertools import product
 import struct
 from pathlib import Path
 from elftools.elf.elffile import ELFFile
@@ -101,10 +102,9 @@ for width in (8,16,32):
 
 # Run the guest memory handlers through their low-address dispatch entries.
 # The chip ID path stays entirely in linked production code.
-def bus_access(cpu, operation, width, address, value=0):
+def bus_access(cpu, operation, width, address, value=0, cpsr=0x51):
     entry = symbols[f'memu_{operation}{width}FlashBus']
     assert 0 < entry < 0x8000 and entry % 4 == 0
-    cpsr = 0x51  # FIQ mode with IRQ enabled on entry, like nested memory dispatch.
     cpu.reg_write(UC_ARM_REG_CPSR, cpsr)
     cpu.reg_write(UC_ARM_REG_SP, 0x0300f000)
     cpu.reg_write(UC_ARM_REG_LR, 0x07000000)
@@ -121,21 +121,27 @@ def bus_access(cpu, operation, width, address, value=0):
     assert all(cpu.reg_read(r) == 0x12340000 + i for i, r in enumerate(preserved))
     return cpu.reg_read(UC_ARM_REG_R9)
 
-for base in (0x0e000000, 0x0f000000):
-    for width in (8, 16, 32):
-        cpu = machine(sections)
-        call(cpu, symbols['flash_busReset'])
-        for address, value in ((0x5555, 0xaa), (0x2aaa, 0x55), (0x5555, 0x90)):
-            shift = (address % (width // 8)) * 8
-            bus_access(cpu, 'store', width, base + address, value << shift)
-        for id_offset, chip_id in enumerate((0xc2, 0x09)):
-            assert bus_access(cpu, 'load', 8, base + id_offset) == chip_id
-            half = chip_id * 0x101
-            if id_offset:
-                half = (half >> 8) | ((half & 255) << 24)
-            assert bus_access(cpu, 'load', 16, base + id_offset) == half
-            assert bus_access(cpu, 'load', 32, base + id_offset) == chip_id * 0x01010101
-        passed(f'guest-flash1m-bus-id-{base:08x}-store{width}')
+for base, width, cpsr in product((0x0e000000, 0x0f000000), (8, 16, 32), (0x51, 0xd1)):
+    cpu = machine(sections)
+    call(cpu, symbols['flash_busReset'])
+    slow_writes = []
+    slow = symbols['flash_busWrite8'] & ~1
+    cpu.hook_add(UC_HOOK_CODE, lambda *args: slow_writes.append(True), begin=slow, end=slow)
+    # A wrong second unlock cancels the sequence. Restart using the mirrored address.
+    sequence = ((0x5555, 0xaa), (0x2aaa, 0x54), (0x5555, 0xaa),
+                (0x2aaa, 0x55), (0x5555, 0x90))
+    for address, value in sequence:
+        shift = (address % (width // 8)) * 8
+        bus_access(cpu, 'store', width, base + 0x10000 + address, value << shift, cpsr)
+    assert len(slow_writes) == (2 if cpsr & 0x80 else 5)
+    for id_offset, chip_id in enumerate((0xc2, 0x09)):
+        assert bus_access(cpu, 'load', 8, base + id_offset, cpsr=cpsr) == chip_id
+        half = chip_id * 0x101
+        if id_offset:
+            half = (half >> 8) | ((half & 255) << 24)
+        assert bus_access(cpu, 'load', 16, base + id_offset, cpsr=cpsr) == half
+        assert bus_access(cpu, 'load', 32, base + id_offset, cpsr=cpsr) == chip_id * 0x01010101
+    passed(f'guest-flash1m-bus-id-{base:08x}-store{width}-cpsr{cpsr:02x}')
 
 def fixture(failure='',nitro=False):
     cpu=machine(sections)
