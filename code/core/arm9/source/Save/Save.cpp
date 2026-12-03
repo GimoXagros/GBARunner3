@@ -399,7 +399,7 @@ extern "C" [[gnu::section(".ewram")]] void sav_flashEraseSectors(u32 first, u32 
     }
 }
 
-extern "C" void sav_writeSaveToFile(void)
+extern "C" [[gnu::section(".ewram")]] void sav_writeSaveToFile(void)
 {
     bool saved = true;
     const u32 size = gGbaSaveShared.saveDataSize;
