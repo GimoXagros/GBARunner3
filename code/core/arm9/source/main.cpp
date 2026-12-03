@@ -429,7 +429,7 @@ static void setupArm9Clock()
     }
 }
 
-BOOT_EWRAM static void loadGameSpecificSettings()
+BOOT_EWRAM static void loadGameSpecificSettings(u32 linearBytes)
 {
     auto path = std::make_unique<char[]>(128);
     mini_snprintf(path.get(), 128, GAME_SETTINGS_FILE_PATH_FORMAT,
@@ -441,6 +441,9 @@ BOOT_EWRAM static void loadGameSpecificSettings()
     {
         gLogger->Log(LogLevel::Debug, "Loaded game specific settings from %s\n", path.get());
     }
+    EmeraldExpansionStartup::AdjustJitSettings(
+        reinterpret_cast<const u8*>(ROM_LINEAR_DS_ADDRESS), linearBytes,
+        gAppSettingsService.GetAppSettings().runSettings);
 }
 
 [[gnu::interrupt("IRQ")]]
@@ -560,10 +563,7 @@ extern "C" void gbaRunnerMain(int argc, char* argv[])
         static_cast<u32>(f_size(&gFile)),
         RtcPersistence::CalculateFnv1a(&gRomHeader, sizeof(gRomHeader))
     };
-    loadGameSpecificSettings();
-    EmeraldExpansionStartup::AdjustJitSettings(
-        reinterpret_cast<const u8*>(ROM_LINEAR_DS_ADDRESS), linearBytes,
-        gAppSettingsService.GetAppSettings().runSettings);
+    loadGameSpecificSettings(linearBytes);
     sav_initializeFileWriteScheduler();
     // Block legacy/conflicting RTC state before save initialization can create
     // or extend the game's .sav file, and before VM execution starts.

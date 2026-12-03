@@ -245,6 +245,7 @@ SECTIONS
 	    __ewram_lma = LOADADDR(.ewram);
 	    __ewram_start = ABSOLUTE(.);
 	    *(.ewram)
+	    *(.ewram.rodata)
 	    . = ALIGN(4);    /* REQUIRED. LD is flaky without it. */
 	    __ewram_end = ABSOLUTE(.);
 	} >ewram AT>vramab :ewram

@@ -8,14 +8,14 @@
 namespace
 {
     constexpr u32 headerOffset = 0x204;
-    constexpr char magic[] = "RHHEXP";
-    constexpr std::array<u32, 8> originalAddresses = {
+    [[gnu::section(".ewram.rodata")]] constexpr char magic[] = "RHHEXP";
+    [[gnu::section(".ewram.rodata")]] constexpr std::array<u32, 8> originalAddresses = {
         0x08000208, 0x08000214, 0x08000258, 0x0800034C,
         0x08000358, 0x08000378, 0x08000384, 0x08000394
     };
     // Emerald crt0 sets IRQ/System mode, saves status on IRQ entry, and
     // restores CPSR and SPSR before returning. Require its known sequence.
-    constexpr std::array<u32, 8> statusTransfers = {
+    [[gnu::section(".ewram.rodata")]] constexpr std::array<u32, 8> statusTransfers = {
         0xE129F000, 0xE129F000, 0xE14F0000, 0xE10F3000,
         0xE129F003, 0xE10F3000, 0xE129F003, 0xE169F000
     };
@@ -27,6 +27,7 @@ namespace
         return word;
     }
 
+    [[gnu::section(".ewram"), gnu::noinline]]
     bool findStartup(const u8* rom, u32 size, std::array<u32, 8>& addresses)
     {
         const u32 entry = readWord(rom);
@@ -58,6 +59,7 @@ namespace
     }
 }
 
+[[gnu::section(".ewram"), gnu::noinline]]
 void EmeraldExpansionStartup::AdjustJitSettings(const u8* rom, u32 loadedBytes, RunSettings& settings)
 {
     if (loadedBytes < headerOffset + sizeof(magic) - 1 || !settings.enableJit ||
