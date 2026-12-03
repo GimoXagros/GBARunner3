@@ -33,6 +33,7 @@
 #include "Patches/HarvestMoonPatches.h"
 #include "Patches/BadMixerPatch.h"
 #include "Patches/EmeraldExpansionStartup.h"
+#include "Patches/UnboundCloudBurst.h"
 #include "Application/Settings/AppSettingsService.h"
 #include "GbaHeader.h"
 #include "MemoryEmulator/MemoryLoadStore.h"
@@ -209,6 +210,7 @@ BOOT_EWRAM static u32 loadGbaRom(const char* romPath)
         f_read(&gFile, (void*)ROM_LINEAR_DS_ADDRESS, ROM_LINEAR_SIZE, &linearBytes) != FR_OK)
         linearBytes = 0;
 
+    UnboundCloudBurst::TryRelocate(gFile, gRomHeader.gameCode, reinterpret_cast<u8*>(ROM_LINEAR_DS_ADDRESS), linearBytes);
     HarvestMoonPatches().TryApplyPatches(gRomHeader.gameCode);
     if (BadMixerPatch().TryApplyPatch())
     {
