@@ -20,7 +20,25 @@ bool ipc_isRecvFifoEmpty() { return false; } void ipc_recvWordDirect() {}
 void vm_enableNestedIrqs() {} void vm_disableNestedIrqs() {}
 struct TerminalSaveFault {};
 extern "C" [[noreturn]] void sav_persistenceFault() { throw TerminalSaveFault{}; }
+
+struct FlashIoCounts {
+    unsigned writes = 0, bytes = 0, syncs = 0;
+} flashIo;
+bool rejectSync = false;
+static FRESULT countedWrite(FIL* file, const void* data, UINT size, UINT* written) {
+    ++flashIo.writes;
+    flashIo.bytes += size;
+    return f_write(file, data, size, written);
+}
+static FRESULT countedSync(FIL* file) {
+    ++flashIo.syncs;
+    return rejectSync ? FR_DISK_ERR : f_sync(file);
+}
+#define f_write countedWrite
+#define f_sync countedSync
 #include "production_save_io.h"
+#undef f_sync
+#undef f_write
 #include "production_flash_bus.h"
 
 unsigned checks=0,failures=0;
@@ -35,6 +53,123 @@ void resetMedia(FATFS& fs,const char* volume) {
     gRomGpioRtcStateDirty=0; fs={};
     if(f_mount(&fs,volume,1)!=FR_OK) throw std::runtime_error("synthetic mount failed");
 }
+
+static void flashCommand(u8 command) {
+    flash_busWrite8(0x0E005555, 0xAA);
+    flash_busWrite8(0x0E002AAA, 0x55);
+    flash_busWrite8(0x0E005555, command);
+}
+static void selectFlashBank(u32 bank) {
+    flashCommand(0xB0);
+    flash_busWrite8(0x0E000000, bank);
+}
+static void programFlashByte(u32 offset, u8 value) {
+    flashCommand(0xA0);
+    flash_busWrite8(0x0E000000 | (offset & 0xFFFF), value);
+}
+
+// Synthetic command traces with explicit VBlank checkpoints. Operation counts
+// describe storage amplification; the host does not model frame time or audio.
+void verifyFlashWriteback(FATFS& fs, const char* volume, bool frequentCheckpoints) {
+    const std::string label = std::string(volume) + (frequentCheckpoints ? "sliced_program" : "batch_program");
+    const std::string path = std::string(volume) + "/PERF.SAV";
+    std::vector<u8> expected(128 * 1024);
+    SaveTypeInfo info{static_cast<u32>(expected.size()), SAVE_TYPE_FLASH1M_V103};
+    resetMedia(fs, volume);
+    if (!sav_initializeSave(&info, path.c_str())) throw std::runtime_error("FLASH1M setup");
+    flash_busReset();
+    flashIo = {};
+    watchedWriteSector = gSaveFile.dir_sect;
+    watchedSectorWrites = 0;
+    const unsigned firstCall = driverCalls;
+    const u32 interval = frequentCheckpoints ? 512 : 4 * 4096;
+    for (u32 offset = 0; offset < expected.size(); ++offset) {
+        if ((offset & 0xFFFF) == 0) selectFlashBank(offset >> 16);
+        expected[offset] = static_cast<u8>((offset * 37 + (offset >> 9)) % 251);
+        programFlashByte(offset, expected[offset]);
+        if ((offset + 1) % interval == 0) sav_writePendingFiles();
+    }
+    std::cout << label << " FatFs writes=" << flashIo.writes << " bytes=" << flashIo.bytes
+              << " syncs=" << flashIo.syncs << " device_calls=" << driverCalls - firstCall << '\n';
+    check(label+"_writes_only_modified_blocks", flashIo.bytes == expected.size());
+    check(label+"_one_sync_per_checkpoint", flashIo.syncs == expected.size() / interval);
+    check(label+"_no_unchanged_directory_writes", watchedSectorWrites == 0);
+    watchedWriteSector = UINT32_MAX;
+
+    // Discard file and cache objects without f_close, which would sync them.
+    // Read the actual persisted file through a fresh mount.
+    f_mount(nullptr, volume, 0);
+    fs = {};
+    gSaveFile = {};
+    sSaveFileOpen = false;
+    std::vector<u8> actual(expected.size());
+    FIL reopened{};
+    UINT read = 0;
+    const bool restored = f_mount(&fs, volume, 1) == FR_OK &&
+        f_open(&reopened, path.c_str(), FA_READ) == FR_OK && f_size(&reopened) == actual.size() &&
+        f_read(&reopened, actual.data(), actual.size(), &read) == FR_OK && read == actual.size() &&
+        actual == expected && f_close(&reopened) == FR_OK;
+    check(label+"_remounted_both_banks", restored);
+    f_mount(nullptr, volume, 0);
+}
+
+void verifyFlashSyncAfterEviction(FATFS& fs, const char* volume) {
+    const std::string label = std::string(volume) + "flash_evicted_";
+    const std::string path = std::string(volume) + "/EVICT.SAV";
+    SaveTypeInfo info{131072, SAVE_TYPE_FLASH1M_V103};
+    resetMedia(fs, volume);
+    if (!sav_initializeSave(&info, path.c_str())) throw std::runtime_error("FLASH1M setup");
+    flash_busReset();
+    flashIo = {};
+    programFlashByte(0, 0x12);
+    programFlashByte(1024, 0x34);
+    selectFlashBank(1);
+    check(label+"clean_replacement", flash_busRead8(0) == 0xFF &&
+          flashIo.writes == 2 && flashIo.bytes == 1024 && flashIo.syncs == 0);
+    // Only the old sector was dirty. VBlank still owes a sync before RTC or CLEAN.
+    const unsigned beforeRtc = rtcCalls;
+    gRomGpioRtcStateDirty = 1;
+    rejectSync = true;
+    check(label+"sync_fault", terminal([]{ sav_writePendingFiles(); }) &&
+          rtcCalls == beforeRtc && flashIo.syncs == 1);
+    rejectSync = false;
+    const unsigned beforeCalls = driverCalls;
+    check(label+"fault_stays_latched", terminal([]{ sav_writePendingFiles(); }) &&
+          rtcCalls == beforeRtc && driverCalls == beforeCalls && flashIo.syncs == 1);
+    f_mount(nullptr, volume, 0);
+}
+
+// f_sync must keep a directory sector already dirtied by another file and
+// must still publish genuine changes to the synchronized file's size.
+void verifyDirectorySync(FATFS& fs, const char* volume) {
+    resetMedia(fs, volume);
+    const std::string label = std::string(volume) + "directory_sync_";
+    const std::string path = std::string(volume) + "/FIRST.BIN";
+    const std::string otherPath = std::string(volume) + "/SECOND.BIN";
+    FIL first{}, other{};
+    UINT written = 0;
+    const u8 byte = 0x75;
+    if (f_open(&first, path.c_str(), FA_CREATE_NEW | FA_WRITE) != FR_OK ||
+        f_write(&first, &byte, 1, &written) != FR_OK || written != 1 || f_sync(&first) != FR_OK ||
+        f_open(&other, otherPath.c_str(), FA_CREATE_NEW | FA_WRITE) != FR_OK ||
+        f_lseek(&first, 0) != FR_OK || f_write(&first, &byte, 1, &written) != FR_OK || written != 1)
+        throw std::runtime_error("directory sync setup");
+    check(label+"pending_sibling_entry", fs.wflag && fs.winsect == first.dir_sect);
+    watchedWriteSector = first.dir_sect;
+    watchedSectorWrites = 0;
+    check(label+"flush_pending_entry", f_sync(&first) == FR_OK && watchedSectorWrites == 1);
+    watchedSectorWrites = 0;
+    check(label+"publish_new_size", f_write(&first, &byte, 1, &written) == FR_OK && written == 1 &&
+          f_sync(&first) == FR_OK && watchedSectorWrites == 1);
+    watchedWriteSector = UINT32_MAX;
+    f_mount(nullptr, volume, 0);
+    fs = {};
+    FILINFO stat{};
+    check(label+"remount", f_mount(&fs, volume, 1) == FR_OK &&
+          f_stat(otherPath.c_str(), &stat) == FR_OK && stat.fsize == 0 &&
+          f_stat(path.c_str(), &stat) == FR_OK && stat.fsize == 2);
+    f_mount(nullptr, volume, 0);
+}
 void verifyFlashBus(FATFS& fs, const char* volume)
 {
     const std::string label = std::string(volume) + "flash_bus_";
@@ -43,29 +178,16 @@ void verifyFlashBus(FATFS& fs, const char* volume)
     resetMedia(fs, volume);
     if (!sav_initializeSave(&info, path.c_str())) throw std::runtime_error("FLASH1M setup");
     flash_busReset();
-    auto command = [](u8 cmd) {
-        flash_busWrite8(0x0E005555, 0xAA);
-        flash_busWrite8(0x0E002AAA, 0x55);
-        flash_busWrite8(0x0E005555, cmd);
-    };
-    auto program = [&](u32 offset, u8 value) {
-        command(0xA0);
-        flash_busWrite8(offset, value);
-    };
-    auto selectBank = [&](u8 value) {
-        command(0xB0);
-        flash_busWrite8(0x0E000000, value);
-    };
     auto erase = [&](u32 offset, u8 confirm) {
-        command(0x80);
+        flashCommand(0x80);
         flash_busWrite8(0x5555, 0xAA);
         flash_busWrite8(0x2AAA, 0x55);
         flash_busWrite8(offset, confirm);
     };
 
-    command(0x90);
+    flashCommand(0x90);
     check(label+"id", flash_busRead8(0) == 0xC2 && flash_busRead8(1) == 0x09);
-    command(0xF0);
+    flashCommand(0xF0);
     flash_busWrite8(0x5555, 0xAA);
     flash_busWrite8(0x2AAB, 0x55);
     flash_busWrite8(0x5555, 0xA0);
@@ -73,19 +195,19 @@ void verifyFlashBus(FATFS& fs, const char* volume)
     check(label+"bad_unlock", flash_busRead8(0x4000) == 0xFF);
 
     const auto calls = driverCalls;
-    program(0x4000, 0xF0);
-    program(0x4000, 0x8F);
+    programFlashByte(0x4000, 0xF0);
+    programFlashByte(0x4000, 0x8F);
     check(label+"program_bits", flash_busRead8(0x0F004000) == 0x80);
     check(label+"deferred_write", driverCalls == calls && gGbaSaveShared.saveState == GBA_SAVE_STATE_WRITE);
-    selectBank(1);
+    selectFlashBank(1);
     check(label+"bank_isolation", flash_busRead8(0x4000) == 0xFF);
-    program(0x4000, 0x42);
-    selectBank(4);
+    programFlashByte(0x4000, 0x42);
+    selectFlashBank(4);
     check(label+"invalid_bank", flash_busRead8(0x4000) == 0x42);
-    program(0x8000, 0x17);
+    programFlashByte(0x8000, 0x17);
     erase(0x4555, 0x30);
     check(label+"sector_erase", flash_busRead8(0x4000) == 0xFF && flash_busRead8(0x8000) == 0x17);
-    program(0xFFFF, 0x96);
+    programFlashByte(0xFFFF, 0x96);
     sav_writePendingFiles();
     check(label+"flush", !sFlashSectorDirty && gGbaSaveShared.saveState == GBA_SAVE_STATE_CLEAN);
 
@@ -98,14 +220,14 @@ void verifyFlashBus(FATFS& fs, const char* volume)
         throw std::runtime_error("flash restart");
     flash_busReset();
     check(label+"reload_bank0", flash_busRead8(0x4000) == 0x80);
-    selectBank(1);
+    selectFlashBank(1);
     check(label+"reload_bank1", flash_busRead8(0xFFFF) == 0x96 && flash_busRead8(0x8000) == 0x17);
     erase(0x5555, 0x10);
     sav_writePendingFiles();
     check(label+"chip_erase", flash_busRead8(0xFFFF) == 0xFF && flash_busRead8(0x8000) == 0xFF);
-    selectBank(0);
+    selectFlashBank(0);
     check(label+"chip_erase_other_bank", flash_busRead8(0x4000) == 0xFF);
-    program(0x4000, 0x24);
+    programFlashByte(0x4000, 0x24);
     failDriver = true;
     check(label+"eviction_error", terminal([]{ flash_busRead8(0x6000); }) && sFlashSectorDirty && sFlashSector == 4);
     failDriver = false;
@@ -114,7 +236,13 @@ void verifyFlashBus(FATFS& fs, const char* volume)
 
 int main() {
     for(const char* volume:{"fat:","sd:"}) {
-        FATFS fs{}; verifyFlashBus(fs, volume); const std::string path=std::string(volume)+"/TEST.SAV";
+        FATFS fs{};
+        verifyDirectorySync(fs, volume);
+        verifyFlashWriteback(fs, volume, true);
+        verifyFlashWriteback(fs, volume, false);
+        verifyFlashSyncAfterEviction(fs, volume);
+        verifyFlashBus(fs, volume);
+        const std::string path=std::string(volume)+"/TEST.SAV";
         const std::string label=std::string(volume);
         for(u32 type:{SAVE_TYPE_SRAM_V113,SAVE_TYPE_EEPROM_V124,SAVE_TYPE_FLASH_V120,SAVE_TYPE_FLASH512_V133,SAVE_TYPE_FLASH1M_V103}) {
             const bool sram=(type&SAVE_TYPE_MASK)==SAVE_TYPE_SRAM;

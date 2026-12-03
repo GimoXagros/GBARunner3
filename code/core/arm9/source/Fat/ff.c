@@ -2880,7 +2880,9 @@ static FRESULT create_name (	/* FR_OK: successful, FR_INVALID_NAME: could not cr
 		if (di >= FF_MAX_LFN) return FR_INVALID_NAME;	/* Reject too long name */
 		lfn[di++] = wc;					/* Store the Unicode character */
 	}
-	while (*p == '/' || *p == '\\') p++;	/* Skip duplicated separators if exist */
+	if (wc == '/' || wc == '\\') {
+		while (*p == '/' || *p == '\\') p++;	/* Skip duplicated separators */
+	}
 	*path = p;							/* Return pointer to the next segment */
 	cf = (wc < ' ') ? NS_LAST : 0;		/* Set last segment flag if end of the path */
 
@@ -4065,13 +4067,16 @@ FRESULT f_sync (
 			{
 				res = move_window(fs, fp->dir_sect);
 				if (res == FR_OK) {
+					BYTE previous[SZDIRE];
 					dir = fp->dir_ptr;
+					mem_cpy(previous, dir, SZDIRE);
 					dir[DIR_Attr] |= AM_ARC;						/* Set archive attribute to indicate that the file has been changed */
 					st_clust(fp->obj.fs, dir, fp->obj.sclust);		/* Update file allocation information  */
 					st_dword(dir + DIR_FileSize, (DWORD)fp->obj.objsize);	/* Update file size */
 					st_dword(dir + DIR_ModTime, tm);				/* Update modified time */
 					st_word(dir + DIR_LstAccDate, 0);
-					fs->wflag = 1;
+					/* In-place writes to fixed-size saves often leave the entry unchanged. */
+					if (mem_cmp(previous, dir, SZDIRE)) fs->wflag = 1;
 					res = sync_fs(fs);					/* Restore it to the directory */
 					fp->flag &= (BYTE)~FA_MODIFIED;
 				}

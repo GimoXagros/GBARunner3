@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <string.h>
 #include "Fat/ff.h"
+#include "Fat/FsIpc.h"
 #include "Core/Environment.h"
 #include "MemFastSearch.h"
 #include "SaveSwi.h"
@@ -34,8 +35,14 @@ gba_save_shared_t gGbaSaveShared;
 static DWORD sClusterTable[64];
 // FLASH1M uses the first 4 KiB of the existing SRAM buffer as a write-back
 // sector. Bus dispatch and VBlank are serialized with host IRQs masked.
-static u32 sFlashSector;
-[[gnu::section(".ewram.bss")]] static bool sFlashSectorDirty;
+static constexpr u32 flashBlockSize = 512; // FatFs disk sector size
+static constexpr u32 flashBlocksPerSector = 4096 / flashBlockSize;
+// The IRQ-masked bus handler can complete an access to an already dirty block
+// without calling FatFs. These two symbols are its authoritative cache state.
+extern "C" {
+[[gnu::section(".ewram.bss")]] u32 sFlashSector;
+[[gnu::section(".ewram.bss")]] u8 sFlashSectorDirty; // One bit per disk sector.
+}
 static u32 sSkipSaveCheckInstruction;
 [[gnu::section(".ewram.bss")]] static bool sSaveFileOpen;
 // No error path returns to the guest or performs further filesystem I/O.
@@ -43,6 +50,7 @@ static u32 sSkipSaveCheckInstruction;
 {
     arm_disableIrqs();
     gGbaSaveShared.saveState = GBA_SAVE_STATE_ERROR;
+    fs_flashAudioWindow = false;
     dc_drainWriteBuffer();
     sav_persistenceFault();
 }
@@ -140,7 +148,7 @@ bool sav_initializeSave(const SaveTypeInfo* saveTypeInfo, const char* savePath)
     // Initialization is boot-only. Never overwrite or flush a live failed object.
     if (sSaveFileOpen) return false;
     sFlashSector = ~0u;
-    sFlashSectorDirty = false;
+    sFlashSectorDirty = 0;
     u32 saveSize = saveTypeInfo ? saveTypeInfo->size : DEFAULT_SAVE_SIZE;
     if (Environment::IsIsNitroEmulator() && saveSize > ISNITRO_SAVE_BUFFER_SIZE)
         return false;
@@ -285,33 +293,51 @@ extern "C" void sav_flushSaveFile(void)
     vm_disableNestedIrqs();
 }
 
-// Flush the old sector completely before allowing the buffer to be reused.
-[[gnu::section(".ewram"), gnu::noinline]] static void flushFlashSector()
+// Write changed disk sectors before reusing the buffer. A single sync at the
+// pending-files checkpoint covers every eviction since the preceding VBlank.
+[[gnu::section(".ewram"), gnu::noinline]] static void flushFlashSector(bool checkpoint)
 {
-    if (!sFlashSectorDirty)
+    if (sFlashSector == ~0u)
         return;
-    const u32 start = sFlashSector << 12;
-    if (Environment::IsIsNitroEmulator())
+    fs_flashAudioWindow = true;
+    for (u32 block = 0; (sFlashSectorDirty >> block) != 0; )
     {
-        for (u32 i = 0; i < 4096; ++i)
-            ISNITRO_SAVE_BUFFER[start + i] = gSaveData[i];
+        if (!(sFlashSectorDirty & (1u << block)))
+        {
+            ++block;
+            continue;
+        }
+        const u32 first = block++;
+        while (block < flashBlocksPerSector && (sFlashSectorDirty & (1u << block)))
+            ++block;
+        const u32 offset = first * flashBlockSize;
+        const u32 start = (sFlashSector << 12) + offset;
+        const UINT size = (block - first) * flashBlockSize;
+        if (Environment::IsIsNitroEmulator())
+        {
+            for (u32 i = 0; i < size; ++i)
+                ISNITRO_SAVE_BUFFER[start + i] = gSaveData[offset + i];
+        }
+        else
+        {
+            UINT written = 0;
+            if (f_lseek(&gSaveFile, start) != FR_OK ||
+                f_write(&gSaveFile, gSaveData + offset, size, &written) != FR_OK || written != size)
+                saveIoFailed();
+        }
     }
-    else
-    {
-        UINT written = 0;
-        if (f_lseek(&gSaveFile, start) != FR_OK ||
-            f_write(&gSaveFile, gSaveData, 4096, &written) != FR_OK ||
-            written != 4096 || f_sync(&gSaveFile) != FR_OK)
-            saveIoFailed();
-    }
-    sFlashSectorDirty = false;
+    // The last cache miss may have evicted dirty data and loaded a clean sector.
+    if (checkpoint && !Environment::IsIsNitroEmulator() && f_sync(&gSaveFile) != FR_OK)
+        saveIoFailed();
+    fs_flashAudioWindow = false;
+    sFlashSectorDirty = 0;
 }
 
 [[gnu::section(".ewram"), gnu::noinline]] static void loadFlashSector(u32 sector)
 {
     if (sector == sFlashSector)
         return;
-    flushFlashSector();
+    flushFlashSector(false);
     const u32 start = sector << 12;
     if (Environment::IsIsNitroEmulator())
     {
@@ -321,18 +347,25 @@ extern "C" void sav_flushSaveFile(void)
     else
     {
         UINT read = 0;
+        fs_flashAudioWindow = true;
         if (f_lseek(&gSaveFile, start) != FR_OK ||
             f_read(&gSaveFile, gSaveData, 4096, &read) != FR_OK || read != 4096)
             saveIoFailed();
+        fs_flashAudioWindow = false;
     }
     sFlashSector = sector;
 }
 
-[[gnu::section(".ewram")]] static void markFlashSectorDirty()
+[[gnu::section(".ewram")]] static void markFlashSectorDirty(u8 blocks)
 {
-    sFlashSectorDirty = true;
-    gGbaSaveShared.saveState = GBA_SAVE_STATE_WRITE;
-    sav_requestFileWrite();
+    if ((sFlashSectorDirty & blocks) == blocks)
+        return;
+    sFlashSectorDirty |= blocks;
+    if (gGbaSaveShared.saveState != GBA_SAVE_STATE_WRITE)
+    {
+        gGbaSaveShared.saveState = GBA_SAVE_STATE_WRITE;
+        sav_requestFileWrite();
+    }
 }
 
 extern "C" [[gnu::section(".ewram")]] u8 sav_flashReadByte(u32 offset)
@@ -349,28 +382,32 @@ extern "C" [[gnu::section(".ewram")]] void sav_flashProgramByte(u32 offset, u8 v
     if (programmed != current)
     {
         current = programmed;
-        markFlashSectorDirty();
+        markFlashSectorDirty(1u << ((offset & 4095) / flashBlockSize));
     }
 }
 
 extern "C" [[gnu::section(".ewram")]] void sav_flashEraseSectors(u32 first, u32 count)
 {
-    flushFlashSector();
+    if (sFlashSector < first || sFlashSector >= first + count)
+        flushFlashSector(false);
     memset(gSaveData, 0xFF, 4096);
     for (u32 i = 0; i < count; ++i)
     {
         sFlashSector = first + i;
-        markFlashSectorDirty();
-        if (i + 1 < count) flushFlashSector();
+        markFlashSectorDirty(0xFF);
+        if (i + 1 < count) flushFlashSector(false);
     }
 }
 
-extern "C" void sav_writeSaveToFile(void)
+extern "C" [[gnu::section(".ewram")]] void sav_writeSaveToFile(void)
 {
-    flushFlashSector();
     bool saved = true;
     const u32 size = gGbaSaveShared.saveDataSize;
-    if (size != 0 && !Environment::IsIsNitroEmulator())
+    if (size == 0)
+    {
+        flushFlashSector(true);
+    }
+    else if (!Environment::IsIsNitroEmulator())
     {
         UINT bytesWritten = 0;
         saved = size <= SAVE_DATA_SIZE && size <= f_size(&gSaveFile) &&
