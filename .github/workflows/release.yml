@@ -19,7 +19,7 @@ jobs:
         run: |
           make -C code debug
       - name: Prepare for build publishing
-        if: github.ref != 'refs/tags/custom-v0.1.3-rc3' && github.ref != 'refs/tags/custom-v0.1.4' && github.ref != 'refs/tags/custom-v0.1.5' && github.ref != 'refs/tags/custom-v0.2.0'
+        if: github.ref != 'refs/tags/custom-v0.1.3-rc3' && github.ref != 'refs/tags/custom-v0.1.4' && github.ref != 'refs/tags/custom-v0.1.5' && github.ref != 'refs/tags/custom-v0.2.0' && github.ref != 'refs/tags/custom-v0.2.1'
         run: |
           mkdir -p out/_gba/
           cp -f code/bootstrap/GBARunner3.nds out/
@@ -82,24 +82,25 @@ jobs:
           cd out
           find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > ../v017-sums
           mv ../v017-sums SHA256SUMS
-      - name: Verify and package the hardware-tested v0.2.0 stable build
-        if: github.ref == 'refs/tags/custom-v0.2.0'
+      - name: Verify and package the hardware-tested stable build
+        if: github.ref == 'refs/tags/custom-v0.2.0' || github.ref == 'refs/tags/custom-v0.2.1'
         env:
+          STABLE_TAG: ${{ github.event.release.tag_name }}
           IS_PRERELEASE: ${{ github.event.release.prerelease }}
           IS_DRAFT: ${{ github.event.release.draft }}
         run: |
           test "$IS_PRERELEASE" = false
           test "$IS_DRAFT" = false
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          test "$(git rev-parse 'refs/tags/custom-v0.2.0^{}')" = "$(git rev-parse HEAD)"
-          python3 .github/scripts/package-v020.py --out out --zip GBARunner3-Custom.zip
+          test "$(git rev-parse "refs/tags/${STABLE_TAG}^{}")" = "$(git rev-parse HEAD)"
+          python3 .github/scripts/package-stable.py --tag "$STABLE_TAG" --out out --zip GBARunner3-Custom.zip
       - name: Publish build to GH Actions
         uses: actions/upload-artifact@v7
         with:
           path: out
           name: GBARunner3
       - name: Package for release
-        if: github.ref != 'refs/tags/custom-v0.1.3-rc3' && github.ref != 'refs/tags/custom-v0.1.4' && github.ref != 'refs/tags/custom-v0.1.5' && github.ref != 'refs/tags/custom-v0.2.0'
+        if: github.ref != 'refs/tags/custom-v0.1.3-rc3' && github.ref != 'refs/tags/custom-v0.1.4' && github.ref != 'refs/tags/custom-v0.1.5' && github.ref != 'refs/tags/custom-v0.2.0' && github.ref != 'refs/tags/custom-v0.2.1'
         run: |
           cd out && zip -r ../GBARunner3.zip *
       - name: Upload to the published release
@@ -110,7 +111,7 @@ jobs:
             const upload = require('./.github/scripts/upload-release.cjs');
             await upload({github, context});
       - name: Publish the stable updater download
-        if: github.event.release.prerelease == false && github.ref != 'refs/tags/custom-v0.2.0'
+        if: github.event.release.prerelease == false && github.ref != 'refs/tags/custom-v0.2.0' && github.ref != 'refs/tags/custom-v0.2.1'
         uses: actions/github-script@v9
         with:
           script: |

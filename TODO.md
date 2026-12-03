@@ -1,7 +1,7 @@
 # GBARunner3 work list
 
-The recommended stable release is [v0.2.0](docs/releases/custom-v0.2.0.md).
-Its release record covers FLASH1M support and current hardware and emulator results.
+The recommended stable release is [v0.2.1](docs/releases/custom-v0.2.1.md).
+The maintainer verified the save and Cloud Burst fixes on a 2DS with DSpico ([#35](https://github.com/GimoXagros/GBARunner3/issues/35)).
 This is a maintenance work list, not a live query of upstream issues.
 
 ## Completed through v0.1.5
