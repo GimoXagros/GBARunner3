@@ -10,6 +10,7 @@
 #include "Cpsr.h"
 #include "VirtualMachine/VMNestedIrq.h"
 #include "FsIpc.h"
+#include "Peripherals/DmaTransfer.h"
 
 [[gnu::section(".ewram.bss")]]
 alignas(32) static fs_ipc_cmd_t sIpcCommand;
@@ -19,6 +20,7 @@ alignas(32) static u8 sTempBuffers[2][512];
 static FsWaitToken* volatile sCurrentWaitToken = nullptr;
 static u32 sSequence;
 static u32 sActiveSequence;
+[[gnu::section(".ewram.bss")]] bool fs_flashAudioWindow;
 
 // Called with IRQs disabled. IPCSYNC is a notification, not transaction ID.
 static FsTransactionResult pollCurrentTransaction()
@@ -75,6 +77,8 @@ u32 fs_waitForCompletion(FsWaitToken* token, bool keepIrqsDisabled)
         const auto result = pollCurrentTransaction();
         if (result == FS_RESULT_NO_TRANSACTION || result == FS_RESULT_SUCCESS || result == FS_RESULT_IO_ERROR)
             break;
+        if (fs_flashAudioWindow && token && (irqs & 0x80) && result == FS_RESULT_PENDING)
+            dma_serviceResidentSoundRequests();
 #ifdef GBAR3_IRQ_YIELDING
         if (yielding && !(irqs & 0x80) && vm_yieldGbaIrqs())
             continue;

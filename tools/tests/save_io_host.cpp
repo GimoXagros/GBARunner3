@@ -20,6 +20,7 @@ u8 nitro[ISNITRO_SAVE_BUFFER_SIZE];
 struct SaveTypeInfo { u32 size; u32 type; };
 struct Environment { static bool IsIsNitroEmulator() { return nitroMode; } static bool nitroMode; };
 bool Environment::nitroMode = false;
+bool fs_flashAudioWindow;
 u8 gSaveData[SAVE_DATA_SIZE]; FIL gSaveFile; gba_save_shared_t gGbaSaveShared;
 u32 emu_vblankIrqSkipSaveCheckInstruction = 123;
 volatile u8 gRomGpioRtcStateDirty;

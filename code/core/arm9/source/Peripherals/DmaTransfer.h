@@ -26,6 +26,7 @@ extern "C" {
 #endif
 
 void dma_init(void);
+void dma_serviceResidentSoundRequests(void);
 
 #ifdef __cplusplus
 }

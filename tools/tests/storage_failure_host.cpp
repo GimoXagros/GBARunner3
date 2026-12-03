@@ -48,6 +48,8 @@ void ipc_setArm9SyncBits(u32 v) { REG_IPCSYNC=(REG_IPCSYNC&~0xF00)|((v&15)<<8); 
 void ipc_setArm7SyncBits(u32 v) { REG_IPCSYNC=(REG_IPCSYNC&~15)|(v&15); }
 void ipc_sendWordDirect(u32);
 void dc_drainWriteBuffer();
+unsigned soundPolls;
+void dma_serviceResidentSoundRequests() { ++soundPolls; }
 std::vector<u8> disk(16384+512,0x35);
 bool driverRead(u32 sector,u32 count,void* data) {
     driverCalled=true; ++driverCalls;
@@ -167,6 +169,15 @@ int main() {
     result("dsi_count_truncation_rejected",disk_read(DEV_SD,buffer,0,65536)==RES_PARERR);
     failDriver=false;
     FsWaitToken a{}, b{}, alien{};
+    for (bool flashIo : {false,true}) for (u32 mask : {0u,0x80u}) {
+        fs_flashAudioWindow=flashIo; irqState=mask; deferCommand=true; soundPolls=0;
+        fs_readCacheAlignedSectorsAsync(FS_DEVICE_DLDI,buffer,0,1,&a);
+        pollDelay=2; onPoll=[] { executeQueuedCommand(); };
+        fs_waitForCompletion(&a,false);
+        result("pending_audio_"+std::to_string(flashIo)+"_"+std::to_string(mask),
+            (soundPolls>0)==(flashIo && mask) && a.result==FS_RESULT_SUCCESS && irqState==mask);
+    }
+    fs_flashAudioWindow=false; deferCommand=false;
     result("no_active_transaction",fs_pollTransaction(nullptr)==FS_RESULT_NO_TRANSACTION);
     result("cancel_without_token",fs_cancelTransaction(nullptr)==FS_RESULT_NO_TRANSACTION);
     fs_readCacheAlignedSectorsAsync(FS_DEVICE_DLDI,buffer,0,1,&a);

@@ -21,6 +21,7 @@ extern "C" {
 
 FsTransactionResult fs_readSectors(FsDevice device, void* buffer, u32 sector, u32 count);
 FsTransactionResult fs_writeSectors(FsDevice device, const void* buffer, u32 sector, u32 count);
+extern bool fs_flashAudioWindow;
 
 void fs_readCacheAlignedSectorsAsync(FsDevice device, void* buffer, u32 sector, u32 count, FsWaitToken* waitToken);
 void fs_writeCacheAlignedSectorsAsync(FsDevice device, const void* buffer, u32 sector, u32 count, FsWaitToken* waitToken);
