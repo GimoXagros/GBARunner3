@@ -438,6 +438,28 @@ ITCM_CODE void dma_dmaSound(u32 channel)
     }
 }
 
+// Called with IRQs masked while FatFs owns the storage transaction. Only
+// canonical guest work RAM and the corresponding sound FIFO may participate.
+// dma_dmaSound consumes an actual ARM7 request and retains normal DMA effects.
+[[gnu::section(".ewram")]] void dma_serviceResidentSoundRequests(void)
+{
+    for (unsigned channel = 1; channel <= 2; ++channel)
+    {
+        if (!(dma_state.dmaFlags & DMA_FLAG_SOUND(channel)))
+            continue;
+        const u32 fifo = 0x04000000 + GBA_REG_OFFS_FIFO_A + 4 * (channel - 1);
+        if (dma_state.channels[channel].curDst != fifo)
+            continue;
+        const GbaDmaChannel* io = (const GbaDmaChannel*)&emu_ioRegisters[GBA_REG_OFFS_DMA0SAD + channel * 12];
+        const u32 first = dma_state.channels[channel].curSrc & ~3u;
+        const u32 last = first + 12 * getSrcStep(io->control);
+        const bool ewram = first - 0x02000000u < 0x40000 && last - 0x02000000u < 0x40000;
+        const bool iwram = first - 0x03000000u < 0x8000 && last - 0x03000000u < 0x8000;
+        if (ewram || iwram)
+            dma_dmaSound(channel);
+    }
+}
+
 ITCM_CODE static void dmaStartSound(int channel, GbaDmaChannel* dmaIoBase, u32 value)
 {
     dmaIoBase->control = value;

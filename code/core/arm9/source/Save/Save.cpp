@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <string.h>
 #include "Fat/ff.h"
+#include "Fat/FsIpc.h"
 #include "Core/Environment.h"
 #include "MemFastSearch.h"
 #include "SaveSwi.h"
@@ -49,6 +50,7 @@ static u32 sSkipSaveCheckInstruction;
 {
     arm_disableIrqs();
     gGbaSaveShared.saveState = GBA_SAVE_STATE_ERROR;
+    fs_flashAudioWindow = false;
     dc_drainWriteBuffer();
     sav_persistenceFault();
 }
@@ -297,6 +299,7 @@ extern "C" void sav_flushSaveFile(void)
 {
     if (sFlashSector == ~0u)
         return;
+    fs_flashAudioWindow = true;
     for (u32 block = 0; (sFlashSectorDirty >> block) != 0; )
     {
         if (!(sFlashSectorDirty & (1u << block)))
@@ -326,6 +329,7 @@ extern "C" void sav_flushSaveFile(void)
     // The last cache miss may have evicted dirty data and loaded a clean sector.
     if (checkpoint && !Environment::IsIsNitroEmulator() && f_sync(&gSaveFile) != FR_OK)
         saveIoFailed();
+    fs_flashAudioWindow = false;
     sFlashSectorDirty = 0;
 }
 
@@ -343,9 +347,11 @@ extern "C" void sav_flushSaveFile(void)
     else
     {
         UINT read = 0;
+        fs_flashAudioWindow = true;
         if (f_lseek(&gSaveFile, start) != FR_OK ||
             f_read(&gSaveFile, gSaveData, 4096, &read) != FR_OK || read != 4096)
             saveIoFailed();
+        fs_flashAudioWindow = false;
     }
     sFlashSector = sector;
 }
