@@ -154,6 +154,10 @@ static void executeIpcCommandAsync(FsDevice device, bool write, void* buffer,
     // No ARM7 owner remains: resetting/cleaning both lines is now safe.
     sIpcCommand.completion.result = FS_RESULT_PENDING;
     sIpcCommand.completion.completedSequence = 0;
+    // A request can already be pending when a flash write reaches FatFs.
+    // Service it before cleaning the data cache and handing the buffer to ARM7.
+    if (write && fs_flashAudioWindow && (irqs & 0x80))
+        dma_serviceResidentSoundRequests();
     if (write)
         dc_flushRange(buffer, 512 * count);
     else
