@@ -5,11 +5,12 @@
 #include "Emulator/IoRegisters.h"
 #include "VirtualMachine/VMDtcm.h"
 
+// A zero slot keeps ordinary IRQs on the ITCM path. Publish the slot last.
+extern "C" volatile u32 irq_scanlineSlot;
+extern "C" volatile u32 irq_scanlineCallback;
+
 namespace
 {
-    enum class Effect { None, CityBanner, RivalIntro };
-    [[gnu::section(".ewram.bss")]] Effect effect;
-
     template<typename T>
     inline volatile T& reg(u32 address)
     {
@@ -23,17 +24,23 @@ namespace
 void irq_identifyScanline(const u8* rom, u32 loadedBytes)
 {
     using RtcPersistence::CalculateFnv1a;
-    effect = Effect::None;
+    irq_scanlineSlot = 0;
     if (loadedBytes != ROM_LINEAR_SIZE)
         return;
     if (CalculateFnv1a(rom + 0x26C, 0x15C) == 0x0A54B370 &&
         CalculateFnv1a(rom + 0x9DC, 0x30) == 0xF0837B4C &&
         CalculateFnv1a(rom + 0x1794A4, 0x44) == 0xAE546BC6)
-        effect = Effect::CityBanner;
+    {
+        irq_scanlineCallback = 0x081794A5;
+        irq_scanlineSlot = 0x030014C8;
+    }
     else if (CalculateFnv1a(rom + 0x248, 0x15C) == 0x4D531718 &&
              CalculateFnv1a(rom + 0x7DC, 0x30) == 0x23E2DCAF &&
              CalculateFnv1a(rom + 0xD2E6C, 0x38) == 0xD60BA56F)
-        effect = Effect::RivalIntro;
+    {
+        irq_scanlineCallback = 0x080D2E6D;
+        irq_scanlineSlot = 0x03003100;
+    }
 }
 
 // Called only after normal IRQ gating and priority checks. These two leaf
@@ -45,8 +52,9 @@ extern "C" [[gnu::section(".ewram")]] bool irq_tryScanline()
     u32 scroll;
     u16 value;
     const u16 line = reg<u16>(0x04000006);
-    if (effect == Effect::CityBanner && reg<u32>(0x03007FFC) == 0x03001934 &&
-        reg<u32>(0x03001904) == 0x080009DD && reg<u32>(0x030014C8) == 0x081794A5)
+    const u32 handler = reg<u32>(0x03007FFC);
+    if (irq_scanlineSlot == 0x030014C8 && handler == 0x03001934 &&
+        reg<u32>(0x03001904) == 0x080009DD)
     {
         const u8 task = reg<u8>(0x0201AC58);
         if (task >= 16)
@@ -57,8 +65,8 @@ extern "C" [[gnu::section(".ewram")]] bool irq_tryScanline()
         flags = 0x030014D4;
         scroll = 0x12;
     }
-    else if (effect == Effect::RivalIntro && reg<u32>(0x03007FFC) == 0x03003580 &&
-             reg<u32>(0x0300354C) == 0x080007DD && reg<u32>(0x03003100) == 0x080D2E6D)
+    else if (irq_scanlineSlot == 0x03003100 && handler == 0x03003580 &&
+             reg<u32>(0x0300354C) == 0x080007DD)
     {
         const u32 state = reg<u32>(0x02039A2C);
         if ((state & 1) || state - 0x02000000u > 0x40000 - 0x1C)
