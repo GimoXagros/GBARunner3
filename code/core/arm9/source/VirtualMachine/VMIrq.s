@@ -52,14 +52,11 @@ vm_irqReturnForNestedIrq:
     subcss pc, lr, #4 // vm doesn't want irqs; nothing changed; resume where we left off
 
 #ifndef GBAR3_TEST
-    ldr r4, DTCM(vm_emulatedIfImeIe)
-    and r4, r4, r4, lsr #17
-    cmp r4, #2                      // HBlank is the only enabled pending IRQ
-    ldreq pc, =.Lscanline
-.LguestDispatch:
-    teq r13, r13, lsl #25           // restore guest F flag for orrmi below
-#endif
+    b .LcheckScanline
+.LsaveStatus:
+#else
     mrs r4, spsr
+#endif
     bic r4, r4, #0xCF
     orr r4, r4, r13
     ldr sp, DTCM(vm_regs_irq) // sp_irq
@@ -125,6 +122,21 @@ old_mode_svc:
     nop
     nop
 old_mode_4:
+#ifndef GBAR3_TEST
+    // Mode 0x14 is reserved. Use its eight words to keep the fixed ITCM
+    // dispatch table and all valid mode entry points at their original offsets.
+.LcheckScanline:
+    ldr r4, DTCM(vm_emulatedIfImeIe)
+    and r4, r4, r4, lsr #17
+    cmp r4, #2                      // only HBlank pending and enabled
+    ldreq pc, .LscanlineAddress
+.LguestDispatch:
+    teq r13, r13, lsl #25           // restore guest F flag for orrmi below
+    mrs r4, spsr
+    b .LsaveStatus
+.LscanlineAddress:
+    .word .Lscanline
+#else
     nop
     nop
     nop
@@ -133,6 +145,7 @@ old_mode_4:
     nop
     nop
     nop
+#endif
 old_mode_5:
     nop
     nop
