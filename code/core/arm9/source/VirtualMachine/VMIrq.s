@@ -51,6 +51,14 @@ vm_irqReturnForNestedIrq:
     teq r13, r13, lsl #25 // C = I flag, N = F flag
     subcss pc, lr, #4 // vm doesn't want irqs; nothing changed; resume where we left off
 
+#ifndef GBAR3_TEST
+    ldr r4, DTCM(vm_emulatedIfImeIe)
+    and r4, r4, r4, lsr #17
+    cmp r4, #2                      // HBlank is the only enabled pending IRQ
+    ldreq pc, =.Lscanline
+.LguestDispatch:
+    teq r13, r13, lsl #25           // restore guest F flag for orrmi below
+#endif
     mrs r4, spsr
     bic r4, r4, #0xCF
     orr r4, r4, r13
@@ -234,3 +242,21 @@ arm_func vm_jumpToIrqHandlerCommon
     mov lr, r4
     ldr r4, DTCM(vm_irqSavedR4)
     movs pc, lr
+
+#ifndef GBAR3_TEST
+.ltorg
+.section ".ewram", "ax"
+.Lscanline:
+    ldr sp, =dtcmIrqStackEnd
+    bic sp, sp, #7
+    push {r0-r3,r12,lr}
+    bl irq_tryScanline
+    cmp r0, #0
+    pop {r0-r3,r12,lr}
+    ldreq sp, =vm_cpsr
+    ldreq sp, [sp]
+    ldreq pc, =.LguestDispatch
+    ldr r4, =vm_irqSavedR4
+    ldr r4, [r4]
+    subs pc, lr, #4
+#endif
