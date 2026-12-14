@@ -172,10 +172,19 @@ int main() {
     for (bool flashIo : {false,true}) for (u32 mask : {0u,0x80u}) {
         fs_flashAudioWindow=flashIo; irqState=mask; deferCommand=true; soundPolls=0;
         fs_readCacheAlignedSectorsAsync(FS_DEVICE_DLDI,buffer,0,1,&a);
+        result("read_no_early_audio_"+std::to_string(flashIo)+"_"+std::to_string(mask), soundPolls==0);
         pollDelay=2; onPoll=[] { executeQueuedCommand(); };
         fs_waitForCompletion(&a,false);
         result("pending_audio_"+std::to_string(flashIo)+"_"+std::to_string(mask),
             (soundPolls>0)==(flashIo && mask) && a.result==FS_RESULT_SUCCESS && irqState==mask);
+    }
+    for (bool flashIo : {false,true}) for (u32 mask : {0u,0x80u}) {
+        fs_flashAudioWindow=flashIo; irqState=mask; deferCommand=true; soundPolls=0;
+        fs_writeCacheAlignedSectorsAsync(FS_DEVICE_DLDI,buffer,0,8,&a);
+        result("write_early_audio_"+std::to_string(flashIo)+"_"+std::to_string(mask),
+            soundPolls==unsigned(flashIo && mask) && irqState==mask && !a.transactionComplete);
+        executeQueuedCommand();
+        fs_waitForCompletion(&a,false);
     }
     fs_flashAudioWindow=false; deferCommand=false;
     result("no_active_transaction",fs_pollTransaction(nullptr)==FS_RESULT_NO_TRANSACTION);

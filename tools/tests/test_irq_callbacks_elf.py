@@ -138,6 +138,61 @@ def main():
         assert uc.reg_read(REGS[4]) == 0x11220004
         assert uc.reg_read(UC_ARM_REG_CPSR) == 0x6000001F
     results.append("eight pending combinations: HBlank -> ARM7 -> VBlank; exception return and R4 restored")
+    # Enter after hardware dispatch, with a pending guest HBlank. A rejected
+    # shortcut must reach the normal guest vector with its IF still pending.
+    def scanline(city, line, reject=None):
+        uc = machine()
+        uc.mem_map(0x03000000, 0x8000)
+        uc.mem_map(0x03FFF000, 0x1000)
+
+        def put(address, value, size=4):
+            uc.mem_write(address, value.to_bytes(size, "little"))
+
+        def get(address, size=4):
+            return int.from_bytes(uc.mem_read(address, size), "little")
+
+        slot, callback, handler, vector, wrapper, scroll = (
+            (0x030014C8, 0x081794A5, 0x03001934, 0x03001904, 0x080009DD, 0x12)
+            if city else (0x03003100, 0x080D2E6D, 0x03003580, 0x0300354C, 0x080007DD, 0x10))
+        put(symbols["irq_scanlineSlot"], 0 if reject == "unknown" else slot)
+        put(symbols["irq_scanlineCallback"], callback)
+        put(slot, callback + (2 if reject == "callback" else 0))
+        put(vector, wrapper + (2 if reject == "wrapper" else 0))
+        put(0x03007FFC, handler + (4 if reject == "handler" else 0))
+        put(0x03FFFFFC, handler)
+        put(0x04000006, line, 2)
+        put(0x0201AC58, 16 if reject == "state" else 3, 1)
+        put(0x03003BC0 + 3 * 40 + 12, 17, 2)
+        put(0x02039A2C, 0x0203FFE6 if reject == "state" else 0x02012000)
+        put(0x02012018, 23, 2)
+        put(0x0201201A, 41, 2)
+        put(0x03007FF8, 8, 2)
+        put(slot + 12, 4, 2)
+        pending = 0x78002 | (1 if reject == "combined" else 0)
+        put(symbols["vm_emulatedIfImeIe"], pending)
+        put(symbols["vm_cpsr"], 0x1F)
+        put(symbols["vm_regs_irq"], 0x03007E00)
+        put(symbols["vm_irqSavedLR"], 0x02010004)
+        put(symbols["vm_irqSavedR4"], 0x11220004)
+        end = symbols["vm_jumpToIrqHandler"] if reject else 0x02010000
+        uc.emu_start(symbols["emu_vblankIrqReturn"], end, count=350)
+        assert uc.reg_read(UC_ARM_REG_PC) == end
+        assert get(symbols["vm_emulatedIfImeIe"]) == (pending if reject else pending & ~2)
+        assert get(0x03007FF8, 2) == (8 if reject else 10)
+        assert get(slot + 12, 2) == (4 if reject else 6)
+        value = (495 if 80 <= line <= 192 else 17) if city else (23 if line < 80 else 41)
+        assert get(0x04000000 + scroll, 2) == (0 if reject else value)
+        assert get(symbols["emu_ioRegisters"] + scroll, 2) == (0 if reject else value)
+        if not reject:
+            assert [uc.reg_read(r) for r in REGS[:13]] == list(range(0x11220000, 0x1122000D))
+            assert uc.reg_read(UC_ARM_REG_CPSR) == 0x6000001F
+
+    for city in (False, True):
+        for line in (0, 79, 80, 159, 160, 192, 193, 262):
+            scanline(city, line)
+        for reason in ("unknown", "callback", "wrapper", "handler", "state", "combined"):
+            scanline(city, 32, reason)
+    results.append("28 scanline checks: split, shadow, acknowledgement, IRQ return and fallback")
     report = {"elf": str(args.elf), "irq_stack_end": hex(symbols["dtcmIrqStackEnd"]),
               "callback_call_sites": 11, "results": results, "hardware_timing_tested": False}
     if args.output:

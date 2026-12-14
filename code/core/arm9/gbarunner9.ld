@@ -246,6 +246,7 @@ SECTIONS
 	    __ewram_start = ABSOLUTE(.);
 	    *(.ewram)
 	    *(.ewram.rodata)
+	    *(.ewram.scanline)
 	    . = ALIGN(4);    /* REQUIRED. LD is flaky without it. */
 	    __ewram_end = ABSOLUTE(.);
 	} >ewram AT>vramab :ewram

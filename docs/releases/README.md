@@ -1,14 +1,15 @@
 # Releases and tags
 
 Download [GBARunner3-Custom.zip](https://github.com/GimoXagros/GBARunner3/releases/latest/download/GBARunner3-Custom.zip)
-for the latest stable version. The [v0.2.1 release record](custom-v0.2.1.md) covers saving, audio and Cloud Burst on 2DS with DSpico.
+for the latest stable version. The [v0.2.2 release record](custom-v0.2.2.md) covers the Lazarus and Unbound transitions.
 
 ## Stable release history
 
 | Release | Role |
 | --- | --- |
-| [v0.2.1](https://github.com/GimoXagros/GBARunner3/releases/tag/custom-v0.2.1) | Recommended stable |
-| [v0.2.0](https://github.com/GimoXagros/GBARunner3/releases/tag/custom-v0.2.0) | Previous stable / rollback |
+| [v0.2.2](https://github.com/GimoXagros/GBARunner3/releases/tag/custom-v0.2.2) | Recommended stable |
+| [v0.2.1](https://github.com/GimoXagros/GBARunner3/releases/tag/custom-v0.2.1) | Previous stable / rollback |
+| [v0.2.0](https://github.com/GimoXagros/GBARunner3/releases/tag/custom-v0.2.0) | Historical stable |
 | [v0.1.7](https://github.com/GimoXagros/GBARunner3/releases/tag/custom-v0.1.7) | Historical stable |
 | [v0.1.6](https://github.com/GimoXagros/GBARunner3/releases/tag/custom-v0.1.6) | Historical stable |
 | [v0.1.5](https://github.com/GimoXagros/GBARunner3/releases/tag/custom-v0.1.5) | Historical stable |

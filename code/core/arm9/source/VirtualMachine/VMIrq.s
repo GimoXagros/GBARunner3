@@ -51,7 +51,12 @@ vm_irqReturnForNestedIrq:
     teq r13, r13, lsl #25 // C = I flag, N = F flag
     subcss pc, lr, #4 // vm doesn't want irqs; nothing changed; resume where we left off
 
+#ifndef GBAR3_TEST
+    b .LcheckScanline
+.LsaveStatus:
+#else
     mrs r4, spsr
+#endif
     bic r4, r4, #0xCF
     orr r4, r4, r13
     ldr sp, DTCM(vm_regs_irq) // sp_irq
@@ -117,6 +122,20 @@ old_mode_svc:
     nop
     nop
 old_mode_4:
+#ifndef GBAR3_TEST
+    // Modes 0x14..0x16 are reserved. Keep the fixed ITCM table and all
+    // valid mode entry points at their original offsets.
+.LcheckScanline:
+    ldr r4, DTCM(vm_emulatedIfImeIe)
+    and r4, r4, r4, lsr #17
+    cmp r4, #2                      // only HBlank pending and enabled
+    beq .LcheckCallback
+.LguestDispatch:
+    ldr sp, DTCM(vm_cpsr)
+    teq r13, r13, lsl #25           // restore guest F flag for orrmi below
+    mrs r4, spsr
+    b .LsaveStatus
+#else
     nop
     nop
     nop
@@ -125,7 +144,29 @@ old_mode_4:
     nop
     nop
     nop
+#endif
 old_mode_5:
+#ifndef GBAR3_TEST
+.LcheckCallback:
+    ldr r4, irq_scanlineSlot
+    cmp r4, #0
+    beq .LguestDispatch
+    ldr r4, [r4]
+    ldr sp, irq_scanlineCallback
+    cmp r4, sp
+    ldreq pc, .LscanlineAddress
+    b .LguestDispatch
+old_mode_6:
+.global irq_scanlineSlot
+irq_scanlineSlot:
+    .word 0
+.global irq_scanlineCallback
+irq_scanlineCallback:
+    .word 0
+.LscanlineAddress:
+    .word .Lscanline
+    .space 20
+#else
     nop
     nop
     nop
@@ -143,6 +184,7 @@ old_mode_6:
     nop
     nop
     nop
+#endif
 old_mode_abt:
     add r1, lr, #(vm_regs_abt - vm_regs_irq)
     stmia r1, {r13,lr}^
@@ -234,3 +276,19 @@ arm_func vm_jumpToIrqHandlerCommon
     mov lr, r4
     ldr r4, DTCM(vm_irqSavedR4)
     movs pc, lr
+
+#ifndef GBAR3_TEST
+.ltorg
+.section ".ewram.scanline", "ax"
+.Lscanline:
+    ldr sp, =dtcmIrqStackEnd
+    bic sp, sp, #7
+    push {r0-r3,r12,lr}
+    bl irq_tryScanline
+    cmp r0, #0
+    pop {r0-r3,r12,lr}
+    ldreq pc, =.LguestDispatch
+    ldr r4, =vm_irqSavedR4
+    ldr r4, [r4]
+    subs pc, lr, #4
+#endif
