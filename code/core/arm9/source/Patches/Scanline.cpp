@@ -20,7 +20,7 @@ namespace
 
 // Match the IRQ dispatcher, HBlank wrapper and complete leaf including its
 // literal pool. The same game code can identify unrelated ROM revisions.
-[[gnu::section(".ewram"), gnu::noinline]]
+[[gnu::section(".ewram.scanline"), gnu::noinline]]
 void irq_identifyScanline(const u8* rom, u32 loadedBytes)
 {
     using RtcPersistence::CalculateFnv1a;
@@ -46,7 +46,7 @@ void irq_identifyScanline(const u8* rom, u32 loadedBytes)
 // Called only after normal IRQ gating and priority checks. These two leaf
 // callbacks split the screen at line 80 and write one scroll register.
 // Preserve the wrapper's acknowledgements and the register readback shadow.
-extern "C" [[gnu::section(".ewram")]] bool irq_tryScanline()
+extern "C" [[gnu::section(".ewram.scanline")]] bool irq_tryScanline()
 {
     u32 flags;
     u32 scroll;

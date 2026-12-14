@@ -279,7 +279,7 @@ arm_func vm_jumpToIrqHandlerCommon
 
 #ifndef GBAR3_TEST
 .ltorg
-.section ".ewram", "ax"
+.section ".ewram.scanline", "ax"
 .Lscanline:
     ldr sp, =dtcmIrqStackEnd
     bic sp, sp, #7
