@@ -11,6 +11,8 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
 RELEASES = {
+    "custom-v0.2.2": ("e9f84fc58cb9d0073bf86bf43a723a6ccd58b2f2",
+                      "56dac1d0135ee603df8a05a1bbb77d01f6acceb35d4fc4f78e059b2dbbc4d95c"),
     "custom-v0.2.0": ("6114bf9e5bfaf7b74d210bfc6822e396e8dd97f5",
                       "22bda2b79a8e9a2f2b55314ff786fdfab378c590684bd5fc2885c72581397c70"),
     "custom-v0.2.1": ("2eb05948231de7a36ae6f42ef0a6d4f43214b618",
@@ -38,7 +40,7 @@ def package(tag, nds, out, archive):
     subprocess.run([*git, "merge-base", "--is-ancestor", candidate, "HEAD"], check=True)
     binary = nds.read_bytes()
     if digest(binary) != expected_digest:
-        raise ValueError(f"NDS differs from hardware-tested build: {digest(binary)}")
+        raise ValueError(f"NDS differs from verified build: {digest(binary)}")
     subprocess.run([sys.executable, str(ROOT / "tools/validate_nds_banner.py"), str(nds)], check=True)
 
     contents = subprocess.check_output([*git, "archive", "--format=zip", "HEAD", "configs", *documents])
@@ -46,7 +48,7 @@ def package(tag, nds, out, archive):
         configs = {i.filename.removeprefix("configs/"): source.read(i) for i in source.infolist()
                    if i.filename.startswith("configs/") and not i.is_dir()}
         if len(configs) != 304 or digest(checksums(configs)) != CONFIG_SUMS_SHA256:
-            raise ValueError("Config set differs from the hardware-tested package")
+            raise ValueError("Config set differs from the verified package")
         files = {target: source.read(path) for path, target in documents.items()}
     files.update({f"_gba/configs/{name}": data for name, data in configs.items()})
     files["GBARunner3.nds"] = binary

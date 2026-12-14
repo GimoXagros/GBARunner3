@@ -1,6 +1,6 @@
 # GBARunner3 work list
 
-The recommended stable release is [v0.2.1](docs/releases/custom-v0.2.1.md).
+The recommended stable release is [v0.2.2](docs/releases/custom-v0.2.2.md).
 The maintainer verified the save and Cloud Burst fixes on a 2DS with DSpico ([#35](https://github.com/GimoXagros/GBARunner3/issues/35)).
 This is a maintenance work list, not a live query of upstream issues.
 
@@ -21,6 +21,9 @@ This is a maintenance work list, not a live query of upstream issues.
   [release record](docs/releases/custom-v0.1.5.md) and release page for evidence.
 
 ## Remaining verification and development
+
+- [ ] Check the Lazarus city banner (#38) and Unbound rival intro audio (#39)
+  on physical hardware with v0.2.2. The release record covers the emulator runs.
 
 - [ ] Broaden device, launcher, ROM revision and save-type coverage. Record exact
   build/ROM hashes and distinguish boot, gameplay, save, restart and load results.
