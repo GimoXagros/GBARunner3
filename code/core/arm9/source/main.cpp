@@ -605,6 +605,8 @@ extern "C" void gbaRunnerMain(int argc, char* argv[])
     memset((void*)GFX_OBJ_MAIN, 0, 32 * 1024);
     memset(emu_ioRegisters, 0, sizeof(emu_ioRegisters));
     memu_initializeArmDispatchTable();
+    if (dma_mp2kHighRing)
+        memu_enableMixerFetch();
     vm_initializeUndefinedArmTable();
     setupJit();
     dma_init();

@@ -5,7 +5,15 @@
 
 // Bypass operand-table decoding only for the primary Game Pak window.
 // Keep normal ROM cache misses, signed writeback to user R12 and abort return.
-arm_func memu_armLdrsbR12Next
+arm_func memu_armMixerFetch
+    ldr lr, [r11, #-8]
+    // A data abort means the condition already passed. Match only the
+    // AL and PL forms of ldrsb r12, [r3, #1]! used by this mixer.
+    ldr r12, =0xE1F3C0D1
+    eor r12, r12, lr
+    cmp r12, #0
+    cmpne r12, #0xB0000000
+    bne armDispatchContinue
     add r9, r3, #1
     mov r12, r9, lsr #25
     cmp r12, #4

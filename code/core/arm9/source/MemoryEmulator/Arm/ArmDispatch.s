@@ -19,14 +19,9 @@ arm_func memu_armDispatch
         bhs readInstructionFromCache
 #endif
 
+.global memu_armFetch
+memu_armFetch:
     ldr lr, [r11, #-8] // lr = instruction
-    // The mixer switches between AL and PL as the sample rate changes.
-    // A data abort means the instruction condition already passed.
-    ldr r12, =0xE1F3C0D1             // ldrsb r12, [r3, #1]!
-    cmp lr, r12
-    eorne r12, r12, #0xB0000000      // ldrsbpl r12, [r3, #1]!
-    cmpne lr, r12
-    beq memu_armLdrsbR12Next
 
 .global armDispatchContinue
 armDispatchContinue:
@@ -56,4 +51,16 @@ readInstructionFromCache:
 
 #endif
 
+.section ".text.mixerFetch", "ax"
+// Select the extra operand check at boot, before entering the VM. Leave
+// the ordinary fetch untouched for all other ROMs.
+arm_func memu_enableMixerFetch
+    ldr r0, =memu_armFetch
+    ldr r1, =memu_armMixerFetch
+    sub r1, r1, r0
+    sub r1, r1, #8
+    mov r1, r1, lsr #2
+    orr r1, r1, #0xEA000000
+    str r1, [r0]
+    bx lr
 .end

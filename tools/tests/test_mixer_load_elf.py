@@ -18,6 +18,10 @@ def verify(symbols, sections, target, byte=None, instruction=0x51F3C0D1):
         cpu.mem_write(addr, value.to_bytes(4, "little"))
 
     pc = 0x03006230
+    cpu.reg_write(UC_ARM_REG_CPSR, 0xd3)
+    cpu.reg_write(UC_ARM_REG_LR, pc)
+    cpu.emu_start(symbols["memu_enableMixerFetch"], pc, count=12)
+    assert cpu.reg_read(UC_ARM_REG_PC) == pc
     put(pc, instruction)
     table = symbols["sdc_romBlockToCacheBlock"] - (0x08000000 >> 10)
     put(symbols["memu_adjustedRomBlockToCacheBlockAddress"], table)
