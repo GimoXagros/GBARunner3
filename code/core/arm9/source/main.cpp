@@ -19,6 +19,7 @@
 #include "Emulator/IoRegisters.h"
 #include "Core/Environment.h"
 #include "Peripherals/DmaTransfer.h"
+#include "Peripherals/RomGpio/RtcPersistence.h"
 #include "Logger/NitroEmulatorOutputStream.h"
 #include "Logger/PlainLogger.h"
 #include "Logger/NullLogger.h"
@@ -212,6 +213,10 @@ BOOT_EWRAM static u32 loadGbaRom(const char* romPath)
         linearBytes = 0;
 
     irq_identifyScanline(reinterpret_cast<const u8*>(ROM_LINEAR_DS_ADDRESS), linearBytes);
+    // Unbound v2.1.1.1 mixer, including the PCM writer and VBlank DMA restart.
+    dma_mp2kHighRing = linearBytes == ROM_LINEAR_SIZE && gRomHeader.gameCode == GAMECODE("BPRE") &&
+        RtcPersistence::CalculateFnv1a(reinterpret_cast<const u8*>(ROM_LINEAR_DS_ADDRESS) + 0x1DC020,
+                                     0xCAC) == 0x2F6E1997;
     UnboundCloudBurst::TryRelocate(gFile, gRomHeader.gameCode, reinterpret_cast<u8*>(ROM_LINEAR_DS_ADDRESS), linearBytes);
     HarvestMoonPatches().TryApplyPatches(gRomHeader.gameCode);
     if (BadMixerPatch().TryApplyPatch())

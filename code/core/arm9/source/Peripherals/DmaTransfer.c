@@ -14,6 +14,9 @@
 #include "DmaTransfer.h"
 
 DTCM_DATA dma_state_t dma_state;
+bool dma_mp2kHighRing;
+static u32 sSoundRingEnd[3];
+enum { HIGH_FRAME_BYTES = 448, HIGH_RING_BYTES = 3 * HIGH_FRAME_BYTES };
 
 void dma_immTransfer16(u32 src, u32 dst, u32 byteCount, int srcStep, int dstStep);
 void dma_immTransfer32(u32 src, u32 dst, u32 byteCount, int srcStep, int dstStep);
@@ -145,6 +148,7 @@ ITCM_CODE void dma_dmaTransfer(int channel)
 
 void dma_init(void)
 {
+    memset(sSoundRingEnd, 0, sizeof(sSoundRingEnd));
     memset(&dma_state, 0, sizeof(dma_state));
 
     hblankDmaSkipDuringVblankInstruction = emu_hblankDmaSkipInstruction;
@@ -414,6 +418,9 @@ ITCM_CODE void dma_dmaSound(u32 channel)
     if (__builtin_expect(src >= 0x02000000, true))
     {
         dma_state.channels[channel].curSrc += srcStep * 16;
+        const u32 end = sSoundRingEnd[channel];
+        if (end && src + 16 == end && control == 0xB600)
+            dma_state.channels[channel].curSrc = end - HIGH_RING_BYTES;
         u32 dst = dma_state.channels[channel].curDst;
         dma_immTransferSafe32(src, dst, 16, srcStep, 0);
     }
@@ -460,13 +467,32 @@ ITCM_CODE void dma_dmaSound(u32 channel)
     }
 }
 
-ITCM_CODE static void dmaStartSound(int channel, GbaDmaChannel* dmaIoBase, u32 value)
+// The mixer fills one 448-byte slot per VBlank. Play the preceding slot
+// so reads cannot race the writer when a ROM fetch stalls the guest.
+[[gnu::section(".ewram"), gnu::noinline]]
+static void dmaStartSound(int channel, GbaDmaChannel* dmaIoBase, u32 value)
 {
     dmaIoBase->control = value;
     dma_state.dmaFlags |= DMA_FLAG_SOUND(channel);
     vm_forcedIrqMask |= 1 << 16; // arm7 irq
-    dma_state.channels[channel].curSrc = dmaIoBase->src;
+    const u32 src = dmaIoBase->src;
+    const u32 next = dma_state.channels[channel].curSrc;
+    const u32 end = sSoundRingEnd[channel];
+    sSoundRingEnd[channel] = 0;
+    dma_state.channels[channel].curSrc = src;
     dma_state.channels[channel].curDst = dmaIoBase->dst;
+    if (dma_mp2kHighRing && value == 0xB600 &&
+        src == 0x0203E650 + (channel - 1) * 0x630 &&
+        dmaIoBase->dst == 0x040000A0 + (channel - 1) * 4 &&
+        *(vu32*)0x03007FF0 == 0x0203E300 && *(vu32*)0x0203E300 - 0x68736D53u <= 1 &&
+        *(vu8*)0x0203E30B == 3 && *(vu32*)0x0203E310 == HIGH_FRAME_BYTES)
+    {
+        // A delayed restart must not rewind the bursts already consumed.
+        const u32 anchor = src + HIGH_RING_BYTES - HIGH_FRAME_BYTES;
+        sSoundRingEnd[channel] = src + HIGH_RING_BYTES;
+        dma_state.channels[channel].curSrc = end == src + HIGH_RING_BYTES &&
+            next >= anchor && next < end ? next : anchor;
+    }
 
     if (channel == 1)
     {
