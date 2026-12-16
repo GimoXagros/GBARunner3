@@ -128,13 +128,12 @@ old_mode_4:
 .LcheckScanline:
     ldr r4, DTCM(vm_emulatedIfImeIe)
     and r4, r4, r4, lsr #17
-    cmp r4, #2                      // only HBlank pending and enabled
-    beq .LcheckCallback
-.LguestDispatch:
-    ldr sp, DTCM(vm_cpsr)
-    teq r13, r13, lsl #25           // restore guest F flag for orrmi below
-    mrs r4, spsr
-    b .LsaveStatus
+    bic r4, r4, #1                  // helper checks co-pending VBlank
+    cmp r4, #2                      // HBlank, no other IRQ except VBlank
+    bne .LguestDispatch
+    ldr r4, irq_scanlineSlot
+    cmp r4, #0
+    beq .LguestDispatch
 #else
     nop
     nop
@@ -147,15 +146,15 @@ old_mode_4:
 #endif
 old_mode_5:
 #ifndef GBAR3_TEST
-.LcheckCallback:
-    ldr r4, irq_scanlineSlot
-    cmp r4, #0
-    beq .LguestDispatch
     ldr r4, [r4]
     ldr sp, irq_scanlineCallback
     cmp r4, sp
     ldreq pc, .LscanlineAddress
-    b .LguestDispatch
+.LguestDispatch:
+    ldr sp, DTCM(vm_cpsr)
+    teq r13, r13, lsl #25           // restore guest F flag for orrmi below
+    mrs r4, spsr
+    b .LsaveStatus
 old_mode_6:
 .global irq_scanlineSlot
 irq_scanlineSlot:

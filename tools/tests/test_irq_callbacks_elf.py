@@ -140,7 +140,7 @@ def main():
     results.append("eight pending combinations: HBlank -> ARM7 -> VBlank; exception return and R4 restored")
     # Enter after hardware dispatch, with a pending guest HBlank. A rejected
     # shortcut must reach the normal guest vector with its IF still pending.
-    def scanline(city, line, reject=None):
+    def scanline(city, line, reject=None, *, flags=2, enabled=3):
         uc = machine()
         uc.mem_map(0x03000000, 0x8000)
         uc.mem_map(0x03FFF000, 0x1000)
@@ -168,31 +168,43 @@ def main():
         put(0x0201201A, 41, 2)
         put(0x03007FF8, 8, 2)
         put(slot + 12, 4, 2)
-        pending = 0x78002 | (1 if reject == "combined" else 0)
+        pending = (enabled << 17) | 0x8000 | flags
+        active = enabled & flags
+        handled = not reject and (active == 2 or (city and active == 3))
+        dispatch = not handled or active != 2
         put(symbols["vm_emulatedIfImeIe"], pending)
         put(symbols["vm_cpsr"], 0x1F)
         put(symbols["vm_regs_irq"], 0x03007E00)
         put(symbols["vm_irqSavedLR"], 0x02010004)
         put(symbols["vm_irqSavedR4"], 0x11220004)
-        end = symbols["vm_jumpToIrqHandler"] if reject else 0x02010000
+        end = symbols["vm_jumpToIrqHandler"] if dispatch else 0x02010000
         uc.emu_start(symbols["emu_vblankIrqReturn"], end, count=350)
         assert uc.reg_read(UC_ARM_REG_PC) == end
-        assert get(symbols["vm_emulatedIfImeIe"]) == (pending if reject else pending & ~2)
-        assert get(0x03007FF8, 2) == (8 if reject else 10)
-        assert get(slot + 12, 2) == (4 if reject else 6)
+        assert get(symbols["vm_emulatedIfImeIe"]) == (pending & ~2 if handled else pending)
+        assert get(0x03007FF8, 2) == (10 if handled else 8)
+        assert get(slot + 12, 2) == (6 if handled else 4)
         value = (495 if 80 <= line <= 192 else 17) if city else (23 if line < 80 else 41)
-        assert get(0x04000000 + scroll, 2) == (0 if reject else value)
-        assert get(symbols["emu_ioRegisters"] + scroll, 2) == (0 if reject else value)
-        if not reject:
+        assert get(0x04000000 + scroll, 2) == (value if handled else 0)
+        assert get(symbols["emu_ioRegisters"] + scroll, 2) == (value if handled else 0)
+        if dispatch:
+            assert uc.reg_read(REGS[4]) == handler
+            assert get(0x03007E00 - 24) == 0x11220000
+        else:
             assert [uc.reg_read(r) for r in REGS[:13]] == list(range(0x11220000, 0x1122000D))
             assert uc.reg_read(UC_ARM_REG_CPSR) == 0x6000001F
 
     for city in (False, True):
         for line in (0, 79, 80, 159, 160, 192, 193, 262):
             scanline(city, line)
-        for reason in ("unknown", "callback", "wrapper", "handler", "state", "combined"):
-            scanline(city, 32, reason)
-    results.append("28 scanline checks: split, shadow, acknowledgement, IRQ return and fallback")
+        for reason in ("unknown", "callback", "wrapper", "handler", "state"):
+            for flags in (2, 3):
+                scanline(city, 32, reason, flags=flags)
+        for line in (79, 80, 160, 192, 193):
+            scanline(city, line, flags=3)
+        # Preserve disabled flags. VCount, timers and VBlank alone use the guest.
+        for flags, enabled in ((3, 2), (3, 1), (6, 7), (7, 7), (10, 11), (11, 11)):
+            scanline(city, 32, flags=flags, enabled=enabled)
+    results.append("58 scanline checks: split, shadow, acknowledgement, IRQ priority and fallback")
     report = {"elf": str(args.elf), "irq_stack_end": hex(symbols["dtcmIrqStackEnd"]),
               "callback_call_sites": 11, "results": results, "hardware_timing_tested": False}
     if args.output:
