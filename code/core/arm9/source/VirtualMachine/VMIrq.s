@@ -128,13 +128,12 @@ old_mode_4:
 .LcheckScanline:
     ldr r4, DTCM(vm_emulatedIfImeIe)
     and r4, r4, r4, lsr #17
-    cmp r4, #2                      // only HBlank pending and enabled
-    beq .LcheckCallback
-.LguestDispatch:
-    ldr sp, DTCM(vm_cpsr)
-    teq r13, r13, lsl #25           // restore guest F flag for orrmi below
-    mrs r4, spsr
-    b .LsaveStatus
+    bic r4, r4, #1                  // helper checks co-pending VBlank
+    cmp r4, #2                      // HBlank, no other IRQ except VBlank
+    bne .LguestDispatch
+    ldr r4, irq_scanlineSlot
+    cmp r4, #0
+    beq .LguestDispatch
 #else
     nop
     nop
@@ -147,16 +146,19 @@ old_mode_4:
 #endif
 old_mode_5:
 #ifndef GBAR3_TEST
-.LcheckCallback:
-    ldr r4, irq_scanlineSlot
-    cmp r4, #0
-    beq .LguestDispatch
     ldr r4, [r4]
-    ldr sp, irq_scanlineCallback
-    cmp r4, sp
+    cmp r4, #0                      // empty wrapper still acknowledges HBlank
+    ldrne sp, irq_scanlineCallback
+    cmpne r4, sp
+    ldrne sp, irq_scanlineAlternate
+    cmpne r4, sp
     ldreq pc, .LscanlineAddress
-    b .LguestDispatch
+.LguestDispatch:
+    ldr sp, DTCM(vm_cpsr)
 old_mode_6:
+    teq r13, r13, lsl #25           // restore guest F flag for orrmi below
+    mrs r4, spsr
+    b .LsaveStatus
 .global irq_scanlineSlot
 irq_scanlineSlot:
     .word 0
@@ -165,7 +167,10 @@ irq_scanlineCallback:
     .word 0
 .LscanlineAddress:
     .word .Lscanline
-    .space 20
+.global irq_scanlineAlternate
+irq_scanlineAlternate:
+    .word 0
+    .space 4
 #else
     nop
     nop
@@ -284,6 +289,7 @@ arm_func vm_jumpToIrqHandlerCommon
     ldr sp, =dtcmIrqStackEnd
     bic sp, sp, #7
     push {r0-r3,r12,lr}
+    mov r0, r4
     bl irq_tryScanline
     cmp r0, #0
     pop {r0-r3,r12,lr}

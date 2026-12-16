@@ -26,6 +26,7 @@ extern "C" {
 #endif
 
 void dma_init(void);
+extern u32 dma_mp2kHighRing;
 void dma_serviceResidentSoundRequests(void);
 
 #ifdef __cplusplus

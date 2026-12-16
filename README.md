@@ -10,14 +10,15 @@ by title, ROM revision, console mode, storage device and launcher.
 
 ## Current stable release
 
-[GBARunner3 Custom v0.2.2](https://github.com/GimoXagros/GBARunner3/releases/tag/custom-v0.2.2)
-speeds up the Acrisia City banner in Pokémon Lazarus and the first Ace battle
-transition in Pokémon Unbound. Both fixes were tested with reporter saves
-in melonDS. [Release notes and test results](docs/releases/custom-v0.2.2.md)
+[GBARunner3 Custom v0.2.3](https://github.com/GimoXagros/GBARunner3/releases/tag/custom-v0.2.3)
+reduces measured sound FIFO misses during FLASH saves and speeds up grass encounters
+in Pokémon Lazarus and Emerald Seaglass. The first Ace battle in Pokémon
+Unbound reaches combat sooner at High quality. Some repeated audio reads
+remain. These results come from melonDS replays. [Release notes and test results](docs/releases/custom-v0.2.3.md)
 
 ## Installation
 
-1. Download [GBARunner3-Custom.zip](https://github.com/GimoXagros/GBARunner3/releases/download/custom-v0.2.2/GBARunner3-Custom.zip) from the stable release page and check its hashes.
+1. Download [GBARunner3-Custom.zip](https://github.com/GimoXagros/GBARunner3/releases/download/custom-v0.2.3/GBARunner3-Custom.zip) from the stable release page and check its hashes.
    Back up existing `.sav`, `.g3rtc*` files and personal settings.
 2. Copy `GBARunner3.nds` to the location expected by your launcher.
 3. Compare and merge the included 304 `_gba/configs` files into `/_gba/configs`
@@ -94,7 +95,7 @@ separate from the supported pinned build.
 ```sh
 git clone --recursive https://github.com/GimoXagros/GBARunner3.git
 cd GBARunner3
-git checkout custom-v0.2.2
+git checkout custom-v0.2.3
 git submodule update --init --recursive
 docker run --rm -v "$PWD:/src" -w /src devkitpro/devkitarm:20241104 make -C code debug
 ```

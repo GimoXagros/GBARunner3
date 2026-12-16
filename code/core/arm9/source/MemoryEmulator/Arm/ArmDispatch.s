@@ -19,8 +19,11 @@ arm_func memu_armDispatch
         bhs readInstructionFromCache
 #endif
 
+.global memu_armFetch
+memu_armFetch:
     ldr lr, [r11, #-8] // lr = instruction
 
+.global armDispatchContinue
 armDispatchContinue:
     movs r10, #(0xF << 2) // also clears Z flag
     and r12, lr, #0x0FF00000
@@ -46,6 +49,21 @@ readInstructionFromCache:
     mrc p15, 3, lr, c15, c3, 0 // read data
     b armDispatchContinue
 
+#endif
+
+#ifndef GBAR3_TEST // The test ROM uses synthetic memory handlers and never installs this path.
+.section ".text.mixerFetch", "ax"
+// Select the extra operand check at boot, before entering the VM. Leave
+// the ordinary fetch untouched for all other ROMs.
+arm_func memu_enableMixerFetch
+    ldr r0, =memu_armFetch
+    ldr r1, =memu_armMixerFetch
+    sub r1, r1, r0
+    sub r1, r1, #8
+    mov r1, r1, lsr #2
+    orr r1, r1, #0xEA000000
+    str r1, [r0]
+    bx lr
 #endif
 
 .end

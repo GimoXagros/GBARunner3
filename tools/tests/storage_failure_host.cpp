@@ -186,6 +186,24 @@ int main() {
         executeQueuedCommand();
         fs_waitForCompletion(&a,false);
     }
+    // A FLASH checkpoint can interrupt a pending ROM fetch. The write must
+    // drain that fetch with a null wait argument before it owns the command.
+    for (bool flashIo : {false,true}) for (u32 mask : {0u,0x80u}) {
+        fs_flashAudioWindow=false; irqState=mask; deferCommand=true; soundPolls=0;
+        fs_readCacheAlignedSectorsAsync(FS_DEVICE_DLDI,buffer,0,1,&a);
+        const u32 readSequence=a.sequence;
+        fs_flashAudioWindow=flashIo;
+        unsigned duringDrain=0;
+        pollDelay=3;
+        onPoll=[&] { duringDrain=soundPolls; executeQueuedCommand(); };
+        fs_writeCacheAlignedSectorsAsync(FS_DEVICE_DLDI,buffer+512,1,1,&b);
+        result("drain_audio_"+std::to_string(flashIo)+"_"+std::to_string(mask),
+            (duringDrain>0)==(flashIo && mask) && a.transactionComplete &&
+            a.sequence==readSequence && a.result==FS_RESULT_SUCCESS && !b.transactionComplete &&
+            sCurrentWaitToken==&b && irqState==mask);
+        executeQueuedCommand();
+        fs_waitForCompletion(&b,false);
+    }
     fs_flashAudioWindow=false; deferCommand=false;
     result("no_active_transaction",fs_pollTransaction(nullptr)==FS_RESULT_NO_TRANSACTION);
     result("cancel_without_token",fs_cancelTransaction(nullptr)==FS_RESULT_NO_TRANSACTION);
