@@ -50,12 +50,12 @@ not read `.g3rtc2`, and changes to legacy files can cause a later upgrade confli
 
 ## Hardware evidence and remaining limits
 
-The maintainer confirmed that Pok챕mon Emerald Seaglass v3.0 runs on a Nintendo
+The maintainer confirmed that Pokémon Emerald Seaglass v3.0 runs on a Nintendo
 2DS using the v0.2.0 application. The photos show Littleroot Town, a battle and
 the Start menu with SAVE selected and 10:01 PM displayed. In a separate test,
-both Emerald Seaglass v3.0 and Pok챕mon Lazarus v2.0 restored saved progress
+both Emerald Seaglass v3.0 and Pokémon Lazarus v2.0 restored saved progress
 after a fresh launch in a locally corrected melonDS DS-mode core.
-[Hardware reports](https://github.com/GimoXagros/GBARunner3/issues/28) 쨌
+[Hardware reports](https://github.com/GimoXagros/GBARunner3/issues/28) ·
 [Test conditions](docs/releases/custom-v0.2.0.md)
 
 A game can set the cartridge clock independently of the console clock. Seaglass
@@ -64,8 +64,8 @@ can be midnight. Version 3 RTC records preserve the fraction of a second and
 pending seconds across restarts. Back up matching sidecars before downgrading.
 [RTC protocol and timing](docs/rtc-s3511a-protocol.md)
 
-Earlier 3DS + DSpico reports cover elapsed time in Pok챕mon Emerald and saving,
-reloading and clock operation in Pok챕mon Unbound v2.1.1.1. Those reports describe
+Earlier 3DS + DSpico reports cover elapsed time in Pokémon Emerald and saving,
+reloading and clock operation in Pokémon Unbound v2.1.1.1. Those reports describe
 earlier builds. Other console setups, full playthroughs and physical storage
 failures still require testing. [Unbound hardware report](https://github.com/GimoXagros/GBARunner3/issues/28#issuecomment-7011919179)
 
