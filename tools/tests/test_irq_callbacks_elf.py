@@ -170,7 +170,7 @@ def main():
         put(slot + 12, 4, 2)
         pending = (enabled << 17) | 0x8000 | flags
         active = enabled & flags
-        handled = not reject and (active == 2 or (city and active == 3))
+        handled = not reject and active in (2, 3)
         dispatch = not handled or active != 2
         put(symbols["vm_emulatedIfImeIe"], pending)
         put(symbols["vm_cpsr"], 0x1F)

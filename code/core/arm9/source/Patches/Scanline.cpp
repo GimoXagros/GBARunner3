@@ -48,7 +48,7 @@ void irq_identifyScanline(const u8* rom, u32 loadedBytes)
 // Preserve the wrapper's acknowledgements and the register readback shadow.
 extern "C" [[gnu::section(".ewram.scanline")]] bool irq_tryScanline()
 {
-    // The matched city dispatcher handles HBlank before VBlank. Deliver
+    // Both matched dispatchers handle HBlank before VBlank. Deliver
     // VBlank through the guest immediately after the scroll update.
     const u32 irq = vm_emulatedIfImeIe;
     const bool vblank = (irq & (irq >> 17) & 1u) != 0;
@@ -69,7 +69,7 @@ extern "C" [[gnu::section(".ewram.scanline")]] bool irq_tryScanline()
         flags = 0x030014D4;
         scroll = 0x12;
     }
-    else if (!vblank && irq_scanlineSlot == 0x03003100 && handler == 0x03003580 &&
+    else if (irq_scanlineSlot == 0x03003100 && handler == 0x03003580 &&
              reg<u32>(0x0300354C) == 0x080007DD)
     {
         const u32 state = reg<u32>(0x02039A2C);
