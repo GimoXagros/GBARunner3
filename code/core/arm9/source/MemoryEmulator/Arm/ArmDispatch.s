@@ -51,6 +51,7 @@ readInstructionFromCache:
 
 #endif
 
+#ifndef GBAR3_TEST // The test ROM uses synthetic memory handlers and never installs this path.
 .section ".text.mixerFetch", "ax"
 // Select the extra operand check at boot, before entering the VM. Leave
 // the ordinary fetch untouched for all other ROMs.
@@ -63,4 +64,6 @@ arm_func memu_enableMixerFetch
     orr r1, r1, #0xEA000000
     str r1, [r0]
     bx lr
+#endif
+
 .end

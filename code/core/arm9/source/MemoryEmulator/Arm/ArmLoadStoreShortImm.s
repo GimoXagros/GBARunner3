@@ -3,6 +3,7 @@
 
 #include "AsmMacros.inc"
 
+#ifndef GBAR3_TEST // The test ROM uses synthetic memory handlers and never installs this path.
 // Bypass operand-table decoding only for the primary Game Pak window.
 // Keep normal ROM cache misses, signed writeback to user R12 and abort return.
 arm_func memu_armMixerFetch
@@ -22,6 +23,7 @@ arm_func memu_armMixerFetch
     mov r3, r9
     ldr lr, =memu_armLdrsbR12
     b memu_load8Rom
+#endif
 
 arm_func memu_armLoadStoreShortImm0_0
     and r10, r10, lr, lsr #10 // r10 = Rd << 2
