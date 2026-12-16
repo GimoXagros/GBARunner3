@@ -77,7 +77,9 @@ u32 fs_waitForCompletion(FsWaitToken* token, bool keepIrqsDisabled)
         const auto result = pollCurrentTransaction();
         if (result == FS_RESULT_NO_TRANSACTION || result == FS_RESULT_SUCCESS || result == FS_RESULT_IO_ERROR)
             break;
-        if (fs_flashAudioWindow && token && (irqs & 0x80) && result == FS_RESULT_PENDING)
+        // A FLASH checkpoint may interrupt a ROM read. Its first wait drains
+        // the previous owner with token == nullptr, still with IRQs masked.
+        if (fs_flashAudioWindow && (irqs & 0x80) && result == FS_RESULT_PENDING)
             dma_serviceResidentSoundRequests();
 #ifdef GBAR3_IRQ_YIELDING
         if (yielding && !(irqs & 0x80) && vm_yieldGbaIrqs())
