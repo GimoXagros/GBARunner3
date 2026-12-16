@@ -14,7 +14,8 @@
 #include "DmaTransfer.h"
 
 DTCM_DATA dma_state_t dma_state;
-bool dma_mp2kHighRing;
+// This BSS lives in LCDC VRAM, where byte stores are ignored.
+u32 dma_mp2kHighRing;
 static u32 sSoundRingEnd[3];
 enum { HIGH_FRAME_BYTES = 448, HIGH_RING_BYTES = 3 * HIGH_FRAME_BYTES };
 

@@ -159,6 +159,7 @@ jobs:
       - name: Verify linked IRQ callbacks and ELF audit negative control
         run: |
           python3 tools/tests/test_irq_callbacks_elf.py out/tests/arm9.elf --output irq-results.json
+          python3 tools/tests/test_sound_ring_elf.py out/tests/arm9.elf
           python3 tools/tests/test_display_audit.py out/tests/arm9.elf
       - uses: actions/upload-artifact@v7
         with:
