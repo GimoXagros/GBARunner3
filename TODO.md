@@ -1,7 +1,7 @@
 # GBARunner3 work list
 
-The recommended stable release is [v0.2.2](docs/releases/custom-v0.2.2.md).
-The maintainer verified the save and Cloud Burst fixes on a 2DS with DSpico ([#35](https://github.com/GimoXagros/GBARunner3/issues/35)).
+The recommended stable release is [v0.2.3](docs/releases/custom-v0.2.3.md).
+The maintainer verified the v0.2.1 save and Cloud Burst fixes on a 2DS with DSpico ([#35](https://github.com/GimoXagros/GBARunner3/issues/35)).
 This is a maintenance work list, not a live query of upstream issues.
 
 ## Completed through v0.1.5
@@ -22,8 +22,11 @@ This is a maintenance work list, not a live query of upstream issues.
 
 ## Remaining verification and development
 
-- [ ] Check the Lazarus city banner (#38) and Unbound rival intro audio (#39)
-  on physical hardware with v0.2.2. The release record covers the emulator runs.
+- [ ] Retest v0.2.3 on hardware with the reporter saves. Listen during FLASH
+  saves (#35), check the city banner and grass battles (#38), then play
+  several turns of the first Ace battle at High quality (#39).
+- [ ] Investigate skipped mixer writes in Unbound when ROM reads run late.
+  Check effect timing against video with the extra buffer slot in use.
 
 - [ ] Broaden device, launcher, ROM revision and save-type coverage. Record exact
   build/ROM hashes and distinguish boot, gameplay, save, restart and load results.
