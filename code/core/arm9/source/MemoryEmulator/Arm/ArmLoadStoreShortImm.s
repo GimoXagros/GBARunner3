@@ -3,6 +3,18 @@
 
 #include "AsmMacros.inc"
 
+// Bypass operand-table decoding only for the primary Game Pak window.
+// Keep normal ROM cache misses, signed writeback to user R12 and abort return.
+arm_func memu_armLdrsbR12Next
+    add r9, r3, #1
+    mov r12, r9, lsr #25
+    cmp r12, #4
+    bne armDispatchContinue
+    mov r8, r9
+    mov r3, r9
+    ldr lr, =memu_armLdrsbR12
+    b memu_load8Rom
+
 arm_func memu_armLoadStoreShortImm0_0
     and r10, r10, lr, lsr #10 // r10 = Rd << 2
     and r8, lr, #0xF00

@@ -20,7 +20,13 @@ arm_func memu_armDispatch
 #endif
 
     ldr lr, [r11, #-8] // lr = instruction
+    // A data abort means the condition already passed. The mixer inner
+    // loop uses this exact signed byte load thousands of times per frame.
+    ldr r12, =0x51F3C0D1             // ldrsbpl r12, [r3, #1]!
+    cmp lr, r12
+    beq memu_armLdrsbR12Next
 
+.global armDispatchContinue
 armDispatchContinue:
     movs r10, #(0xF << 2) // also clears Z flag
     and r12, lr, #0x0FF00000
