@@ -11,7 +11,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
 RELEASES = {
-    "custom-v0.2.3": ("efc4bde8e5c13a13a56dc9fcad25d3899e3cb074",
+    "custom-v0.2.3": ("d1bac7b1543363907cf193fd48431468521e893d",
                       "46c4658435559243d4f662df8211b291893e999dc15c0c9451944370516cf818"),
     "custom-v0.2.2": ("495a51e40f6fdfb50a82b19efb9014e758062e21",
                       "e2f09e553c2aef3d60ea850bc26e95581db9403e85d87ef4138f01e7726d3f89"),
