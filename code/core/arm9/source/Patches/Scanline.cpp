@@ -16,6 +16,12 @@ namespace
     {
         return *reinterpret_cast<volatile T*>(address);
     }
+
+    inline void writeScroll(u32 offset, u16 value)
+    {
+        reg<u16>(0x04000000 + offset) = value;
+        *reinterpret_cast<u16*>(emu_ioRegisters + offset) = value;
+    }
 }
 
 // Match the IRQ dispatcher, HBlank wrapper and complete leaf including its
@@ -41,49 +47,61 @@ void irq_identifyScanline(const u8* rom, u32 loadedBytes)
         irq_scanlineCallback = 0x080D2E6D;
         irq_scanlineSlot = 0x03003100;
     }
+    else if (CalculateFnv1a(rom + 0x26C, 0x15C) == 0x0ACE2980 &&
+             CalculateFnv1a(rom + 0x9DC, 0x30) == 0xCE603710 &&
+             CalculateFnv1a(rom + 0xB4308, 0x3C) == 0xDC824A85)
+    {
+        irq_scanlineCallback = 0x080B4309;
+        irq_scanlineSlot = 0x030014C4;
+    }
 }
 
-// Called only after normal IRQ gating and priority checks. These two leaf
-// callbacks split the screen at line 80 and write one scroll register.
-// Preserve the wrapper's acknowledgements and the register readback shadow.
-extern "C" [[gnu::section(".ewram.scanline")]] bool irq_tryScanline()
+// ITCM has checked the live callback (matched leaf or null). All matched
+// wrappers acknowledge even a null callback, without touching scroll state.
+extern "C" [[gnu::section(".ewram.scanline")]] bool irq_tryScanline(u32 callback)
 {
-    // Both matched dispatchers handle HBlank before VBlank. Deliver
-    // VBlank through the guest immediately after the scroll update.
+    // These dispatchers handle HBlank before VBlank.
     const u32 irq = vm_emulatedIfImeIe;
     const bool vblank = (irq & (irq >> 17) & 1u) != 0;
-    u32 flags;
-    u32 scroll;
-    u16 value;
+    const u32 slot = irq_scanlineSlot;
     const u16 line = reg<u16>(0x04000006);
     const u32 handler = reg<u32>(0x03007FFC);
-    if (irq_scanlineSlot == 0x030014C8 && handler == 0x03001934 &&
-        reg<u32>(0x03001904) == 0x080009DD)
+    if (slot == 0x030014C8 && handler == 0x03001934 && reg<u32>(0x03001904) == 0x080009DD)
     {
-        const u8 task = reg<u8>(0x0201AC58);
-        if (task >= 16)
-            return false;
-        const u16 offset = reg<u16>(0x03003BC0 + task * 40 + 12);
-        // DS lines 160..191 all read as GBA line 160.
-        value = line >= 80 && line <= 192 ? 512 - offset : offset;
-        flags = 0x030014D4;
-        scroll = 0x12;
+        if (callback)
+        {
+            const u8 task = reg<u8>(0x0201AC58);
+            if (task >= 16)
+                return false;
+            const u16 offset = reg<u16>(0x03003BC0 + task * 40 + 12);
+            // DS lines 160..191 all read as GBA line 160.
+            writeScroll(0x12, line >= 80 && line <= 192 ? 512 - offset : offset);
+        }
     }
-    else if (irq_scanlineSlot == 0x03003100 && handler == 0x03003580 &&
-             reg<u32>(0x0300354C) == 0x080007DD)
+    else if (slot == 0x03003100 && handler == 0x03003580 && reg<u32>(0x0300354C) == 0x080007DD)
     {
-        const u32 state = reg<u32>(0x02039A2C);
-        if ((state & 1) || state - 0x02000000u > 0x40000 - 0x1C)
-            return false;
-        value = reg<u16>(state + (line < 80 ? 0x18 : 0x1A));
-        flags = 0x0300310C;
-        scroll = 0x10;
+        if (callback)
+        {
+            const u32 state = reg<u32>(0x02039A2C);
+            if ((state & 1) || state - 0x02000000u > 0x40000 - 0x1C)
+                return false;
+            writeScroll(0x10, reg<u16>(state + (line < 80 ? 0x18 : 0x1A)));
+        }
+    }
+    else if (slot == 0x030014C4 && handler == 0x03001930 && reg<u32>(0x03001900) == 0x080009DD)
+    {
+        if (callback && line < 160)
+        {
+            const u16 x = reg<u16>(0x0201C2F4 + 2 * (960 + line));
+            writeScroll(0x14, x);
+            writeScroll(0x18, x);
+            writeScroll(0x1C, x);
+        }
     }
     else
         return false;
 
-    reg<u16>(0x04000000 + scroll) = value;
-    *reinterpret_cast<u16*>(emu_ioRegisters + scroll) = value;
+    const u32 flags = slot + 12;
     reg<u16>(0x03007FF8) = reg<u16>(0x03007FF8) | 2;
     reg<u16>(flags) = reg<u16>(flags) | 2;
     vm_emulatedIfImeIe = irq & ~2u;

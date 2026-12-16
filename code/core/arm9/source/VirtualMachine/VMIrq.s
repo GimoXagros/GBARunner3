@@ -147,15 +147,16 @@ old_mode_4:
 old_mode_5:
 #ifndef GBAR3_TEST
     ldr r4, [r4]
-    ldr sp, irq_scanlineCallback
-    cmp r4, sp
+    cmp r4, #0                      // empty wrapper still acknowledges HBlank
+    ldrne sp, irq_scanlineCallback
+    cmpne r4, sp
     ldreq pc, .LscanlineAddress
 .LguestDispatch:
     ldr sp, DTCM(vm_cpsr)
     teq r13, r13, lsl #25           // restore guest F flag for orrmi below
     mrs r4, spsr
-    b .LsaveStatus
 old_mode_6:
+    b .LsaveStatus
 .global irq_scanlineSlot
 irq_scanlineSlot:
     .word 0
@@ -164,7 +165,7 @@ irq_scanlineCallback:
     .word 0
 .LscanlineAddress:
     .word .Lscanline
-    .space 20
+    .space 16
 #else
     nop
     nop
@@ -283,6 +284,7 @@ arm_func vm_jumpToIrqHandlerCommon
     ldr sp, =dtcmIrqStackEnd
     bic sp, sp, #7
     push {r0-r3,r12,lr}
+    mov r0, r4
     bl irq_tryScanline
     cmp r0, #0
     pop {r0-r3,r12,lr}
