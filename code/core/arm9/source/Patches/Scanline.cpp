@@ -8,6 +8,7 @@
 // A zero slot keeps ordinary IRQs on the ITCM path. Publish the slot last.
 extern "C" volatile u32 irq_scanlineSlot;
 extern "C" volatile u32 irq_scanlineCallback;
+extern "C" volatile u32 irq_scanlineAlternate;
 
 namespace
 {
@@ -17,10 +18,22 @@ namespace
         return *reinterpret_cast<volatile T*>(address);
     }
 
+    constexpr u32 lazarusGrass = 0x080B5199;
+
     inline void writeScroll(u32 offset, u16 value)
     {
         reg<u16>(0x04000000 + offset) = value;
         *reinterpret_cast<u16*>(emu_ioRegisters + offset) = value;
+    }
+
+    inline void grassScroll(u32 table, u16 line)
+    {
+        if (line >= 160)
+            return;
+        const u16 x = reg<u16>(table + 2 * (960 + line));
+        writeScroll(0x14, x);
+        writeScroll(0x18, x);
+        writeScroll(0x1C, x);
     }
 }
 
@@ -31,12 +44,16 @@ void irq_identifyScanline(const u8* rom, u32 loadedBytes)
 {
     using RtcPersistence::CalculateFnv1a;
     irq_scanlineSlot = 0;
+    irq_scanlineAlternate = 0;
     if (loadedBytes != ROM_LINEAR_SIZE)
         return;
     if (CalculateFnv1a(rom + 0x26C, 0x15C) == 0x0A54B370 &&
         CalculateFnv1a(rom + 0x9DC, 0x30) == 0xF0837B4C &&
         CalculateFnv1a(rom + 0x1794A4, 0x44) == 0xAE546BC6)
     {
+        // The city split and grass ripple share a wrapper but use different tables.
+        if (CalculateFnv1a(rom + 0xB5198, 0x3C) == 0x8DEBEECF)
+            irq_scanlineAlternate = lazarusGrass;
         irq_scanlineCallback = 0x081794A5;
         irq_scanlineSlot = 0x030014C8;
     }
@@ -68,7 +85,9 @@ extern "C" [[gnu::section(".ewram.scanline")]] bool irq_tryScanline(u32 callback
     const u32 handler = reg<u32>(0x03007FFC);
     if (slot == 0x030014C8 && handler == 0x03001934 && reg<u32>(0x03001904) == 0x080009DD)
     {
-        if (callback)
+        if (callback == lazarusGrass)
+            grassScroll(0x0201E060, line);
+        else if (callback)
         {
             const u8 task = reg<u8>(0x0201AC58);
             if (task >= 16)
@@ -90,13 +109,8 @@ extern "C" [[gnu::section(".ewram.scanline")]] bool irq_tryScanline(u32 callback
     }
     else if (slot == 0x030014C4 && handler == 0x03001930 && reg<u32>(0x03001900) == 0x080009DD)
     {
-        if (callback && line < 160)
-        {
-            const u16 x = reg<u16>(0x0201C2F4 + 2 * (960 + line));
-            writeScroll(0x14, x);
-            writeScroll(0x18, x);
-            writeScroll(0x1C, x);
-        }
+        if (callback)
+            grassScroll(0x0201C2F4, line);
     }
     else
         return false;

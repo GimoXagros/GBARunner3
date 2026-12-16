@@ -150,12 +150,14 @@ old_mode_5:
     cmp r4, #0                      // empty wrapper still acknowledges HBlank
     ldrne sp, irq_scanlineCallback
     cmpne r4, sp
+    ldrne sp, irq_scanlineAlternate
+    cmpne r4, sp
     ldreq pc, .LscanlineAddress
 .LguestDispatch:
     ldr sp, DTCM(vm_cpsr)
+old_mode_6:
     teq r13, r13, lsl #25           // restore guest F flag for orrmi below
     mrs r4, spsr
-old_mode_6:
     b .LsaveStatus
 .global irq_scanlineSlot
 irq_scanlineSlot:
@@ -165,7 +167,10 @@ irq_scanlineCallback:
     .word 0
 .LscanlineAddress:
     .word .Lscanline
-    .space 16
+.global irq_scanlineAlternate
+irq_scanlineAlternate:
+    .word 0
+    .space 4
 #else
     nop
     nop

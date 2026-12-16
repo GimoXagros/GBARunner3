@@ -154,6 +154,10 @@ def main():
         slot, callback, handler, vector, wrapper, scroll = (
             (0x030014C8, 0x081794A5, 0x03001934, 0x03001904, 0x080009DD, 0x12)
             if scene == "city" else (0x03003100, 0x080D2E6D, 0x03003580, 0x0300354C, 0x080007DD, 0x10))
+        if scene == "lazarus_grass":
+            slot, callback, handler, vector, wrapper = 0x030014C8, 0x080B5199, 0x03001934, 0x03001904, 0x080009DD
+            if line < 160:
+                put(0x0201E7E0 + line * 2, 0x1234, 2)
         if scene == "grass":
             slot, callback, handler, vector, wrapper = 0x030014C4, 0x080B4309, 0x03001930, 0x03001900, 0x080009DD
             if line < 160:
@@ -162,7 +166,11 @@ def main():
             put(0x04000000 + offset, 91, 2)
             put(symbols["emu_ioRegisters"] + offset, 73, 2)
         put(symbols["irq_scanlineSlot"], 0 if reject == "unknown" else slot)
-        put(symbols["irq_scanlineCallback"], callback)
+        if scene == "lazarus_grass":
+            put(symbols["irq_scanlineCallback"], 0x081794A5)
+            put(symbols["irq_scanlineAlternate"], 0 if reject == "unmatched_leaf" else callback)
+        else:
+            put(symbols["irq_scanlineCallback"], callback)
         put(slot, 0 if empty else callback + (2 if reject == "callback" else 0))
         put(vector, wrapper + (2 if reject == "wrapper" else 0))
         put(0x03007FFC, handler + (4 if reject == "handler" else 0))
@@ -192,7 +200,7 @@ def main():
         assert get(slot + 12, 2) == (6 if handled else 4)
         value = (495 if 80 <= line <= 192 else 17) if scene == "city" else (23 if line < 80 else 41)
         writes = {scroll: value}
-        if scene == "grass":
+        if scene in ("grass", "lazarus_grass"):
             writes = {i: 0x1234 for i in (0x14, 0x18, 0x1C)} if line < 160 else {}
         if empty or not handled:
             writes = {}
@@ -206,11 +214,11 @@ def main():
             assert [uc.reg_read(r) for r in REGS[:13]] == list(range(0x11220000, 0x1122000D))
             assert uc.reg_read(UC_ARM_REG_CPSR) == 0x6000001F
 
-    for scene in ("ace", "city", "grass"):
+    for scene in ("ace", "city", "grass", "lazarus_grass"):
         for line in (0, 79, 80, 159, 160, 192, 193, 262):
             scanline(scene, line)
         for reason in ("unknown", "callback", "wrapper", "handler", "state"):
-            if scene == "grass" and reason == "state":
+            if scene in ("grass", "lazarus_grass") and reason == "state":
                 continue
             for flags in (2, 3):
                 scanline(scene, 32, reason, flags=flags)
@@ -223,6 +231,7 @@ def main():
             for reason in (None, "handler", "wrapper", "unknown"):
                 scanline(scene, 32, reason, flags=flags, empty=True)
         scanline(scene, 32, flags=7, enabled=7, empty=True)
+    scanline("lazarus_grass", 80, "unmatched_leaf")
     results.append("Scanline checks: empty callback, grass scroll, split, shadow, acknowledgement, priority and fallback")
     report = {"elf": str(args.elf), "irq_stack_end": hex(symbols["dtcmIrqStackEnd"]),
               "callback_call_sites": 11, "results": results, "hardware_timing_tested": False}
