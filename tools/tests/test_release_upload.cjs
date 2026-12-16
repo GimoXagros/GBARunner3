@@ -17,7 +17,7 @@ const upload = require('../../.github/scripts/upload-release.cjs');
   await assert.rejects(upload({github, context: {...context, eventName: 'push'}}, read), /published/);
   await assert.rejects(upload({github, context: {...context, ref: 'refs/tags/wrong'}}, read), /matching/);
   assert.equal(calls.length, 1);
-  for (const tag of ['custom-v0.2.0', 'custom-v0.2.1', 'custom-v0.2.2']) {
+  for (const tag of ['custom-v0.2.0', 'custom-v0.2.1', 'custom-v0.2.2', 'custom-v0.2.3']) {
     calls = [calls[0]];
     const stable = {...context, ref: `refs/tags/${tag}`, payload: {action: 'published',
       release: {id: 456, tag_name: tag, prerelease: false, draft: false}}};
