@@ -11,6 +11,7 @@
 static inline void thumbJitNotImplemented()
 {
     asm volatile ("bkpt #0");
+    __builtin_unreachable();
 }
 
 static inline void invalidateJitInstructionCache()

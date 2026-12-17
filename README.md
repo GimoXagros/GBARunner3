@@ -85,6 +85,9 @@ the [historical v0.1.3 record](docs/v013-release.md).
 
 ## Building
 
+On this branch, see [BlocksDS build and verification](docs/blocksds.md)
+for the experimental v0.2.3 application. The default build remains unchanged.
+
 Use the pinned reference toolchain `devkitpro/devkitarm:20241104` and recursive
 submodules, as in CI. v0.1.5 validation includes two clean builds each at `-j1`,
 `-j2` and `-j4` with matching application and test NDS hashes. See the

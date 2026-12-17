@@ -1,4 +1,9 @@
 #include <nds.h>
+#ifdef GBAR3_BLOCKDS
+// The pinned SIO header provides these register aliases too.
+#undef REG_KEYINPUT
+#undef REG_KEYCNT
+#endif
 #include <libtwl/sio/sio.h>
 
 // Between bytes SCK is already high. Changing the SIO direction must leave

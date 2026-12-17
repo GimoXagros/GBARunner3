@@ -122,7 +122,7 @@ BOOT_EWRAM static bool mountDsiSd()
     return true;
 }
 
-BOOT_EWRAM static bool mountAgbSemihosting()
+[[maybe_unused]] BOOT_EWRAM static bool mountAgbSemihosting()
 {
     FRESULT res = f_mount(&gFatFs, "pc:", 1);
     if (res != FR_OK)

@@ -1,5 +1,7 @@
 #include <nds.h>
+#ifndef GBAR3_BLOCKDS
 #include <libtwl/rtos/rtosIrq.h>
+#endif
 #include <libtwl/mem/memVram.h>
 #include <libtwl/ipc/ipcFifo.h>
 #include <libtwl/ipc/ipcSync.h>
@@ -22,8 +24,50 @@ static fs_ipc_cmd_t sDldiIpcCommand;
 
 extern u8 _dldi_start[16 * 1024];
 
+#ifdef GBAR3_BLOCKDS
+// Override the weak libnds startup hook. The ARM7 core runs libtwl, so it
+// cannot service the standard libnds FIFO or its interrupt handlers.
+extern "C" void initSystem(void)
+{
+    REG_IME = 0;
+    REG_IE = 0;
+    REG_IF = ~0u;
+    for (unsigned i = 0; i < 4; ++i)
+    {
+        dmaStopSafe(i);
+        TIMER_CR(i) = 0;
+        TIMER_DATA(i) = 0;
+    }
+
+    REG_DISPCNT = 0;
+    REG_DISPCNT_SUB = 0;
+    REG_DISPSTAT = 0;
+    REG_DISPCAPCNT = 0;
+    REG_BG0HOFS = 0;
+    REG_BG0VOFS = 0;
+    REG_BG1HOFS = 0;
+    REG_BG1VOFS = 0;
+    REG_MASTER_BRIGHT = 0;
+    REG_MASTER_BRIGHT_SUB = 0;
+    REG_POWERCNT = (POWER_LCD | POWER_2D_A | POWER_2D_B | POWER_SWAP_LCDS) & 0xFFFF;
+    vramDefault();
+    if (isDSiMode())
+    {
+        setCpuClock(true);
+        while (!(REG_DISPSTAT & DISP_TWL_LCD_READY));
+    }
+}
+#endif
+
 static void initIpc()
 {
+#ifdef GBAR3_BLOCKDS
+    // Keep the CRT's final 7 visible until ARM7 acknowledges it with 0.
+    // Returning 0 releases ARM7 into the A/B/C libtwl handshake below.
+    while (ipc_getArm7SyncBits() != 0);
+    ipc_setArm9SyncBits(0);
+#endif
+
     // We cannot use ipc_initFifoSystem here, because it tries to initialize the
     // arm9 retrieve part as well, and assumes the rtos irq system is used.
     
@@ -76,9 +120,11 @@ static void loadSplashScreen()
 
 int main(int argc, char* argv[])
 {
+#ifndef GBAR3_BLOCKDS
     REG_IME = 0;
     rtos_disableIrqMask(~0u);
     rtos_ackIrqMask(~0u);
+#endif
 
     initIpc();
     tryInitDldi();

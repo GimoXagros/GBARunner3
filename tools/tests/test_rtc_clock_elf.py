@@ -21,15 +21,25 @@ TIMER_IRQ = 1 << 5
 SAMPLE, OBJECT, STACK, RETURN = 0x02010020, 0x02011000, 0x02020000, 0x02012000
 DATE = bytes((0x24, 0x02, 0x29, 3, 0xA0, 0x45, 0x50))
 
-def check_serial_transfer(symbols, sections, read):
-    """Count SCK pulses at the DS serial port while the linked bit loops run."""
-    port = 0x04000138
+
+def arm7_machine(symbols, sections):
+    # The two ARM7 linker scripts use different DSi WRAM windows. Map only
+    # the linked window so an unexpected section address still fails the test.
+    twl = symbols["__arm7i_start__"]
+    assert twl in (0x037C0000, 0x03000000), hex(twl)
     cpu = Uc(UC_ARCH_ARM, UC_MODE_ARM)
-    for base, size in ((0x02000000, 0x1000000), (0x037C0000, 0x50000),
-                       (0x04000000, 0x2000)):
+    for base, size in ((0x02000000, 0x1000000), (twl, 0x40000),
+                       (0x03800000, 0x10000), (0x04000000, 0x2000)):
         cpu.mem_map(base, size)
     for base, data in sections:
         cpu.mem_write(base, data)
+    return cpu
+
+
+def check_serial_transfer(symbols, sections, read):
+    """Count SCK pulses at the DS serial port while the linked bit loops run."""
+    port = 0x04000138
+    cpu = arm7_machine(symbols, sections)
     cpu.mem_write(SAMPLE, bytes(len(DATE)) if read else DATE)
     latch = 0
     sent = []
@@ -93,12 +103,7 @@ def main():
         results.append(f"linked seven-byte RTC {'read' if reading else 'write'} has eight clocks per byte")
 
     def run(address, high=0, lows=(0,), pending=False, cpsr=0x1F):
-        cpu = Uc(UC_ARCH_ARM, UC_MODE_ARM)
-        for base, size in ((0x02000000, 0x1000000), (0x037C0000, 0x50000),
-                           (0x04000000, 0x2000)):
-            cpu.mem_map(base, size)
-        for base, data in sections:
-            cpu.mem_write(base, data)
+        cpu = arm7_machine(symbols, sections)
         cpu.mem_write(high_address, struct.pack("<I", high))
         cpu.mem_write(SAMPLE - 8, b"\xA5" * 32)
         cpu.mem_write(OBJECT, struct.pack("<II", 0, 18))

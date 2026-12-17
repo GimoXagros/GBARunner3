@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2023 profi200
 
-#include <nds.h>
+#include "common.h"
 
 // Possible error codes for most of the functions below.
 enum
