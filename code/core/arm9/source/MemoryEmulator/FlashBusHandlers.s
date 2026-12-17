@@ -9,7 +9,9 @@
 busEntry load8FlashBus
 busEntry load16FlashBus
 busEntry load32FlashBus
+#ifndef GBAR3_BLOCKDS
 busEntry store8FlashBus
+#endif
 busEntry store16FlashBus
 busEntry store32FlashBus
 .ltorg
@@ -103,10 +105,52 @@ flashBusStackEnd:
     and r10, r8, #3
     mov r10, r10, lsl #3
     mov r9, r9, lsr r10
+#ifdef GBAR3_BLOCKDS
+    ldr pc, =memu_store8FlashBus
+#else
     b .Lstore8FlashBus
+#endif
 .Lstore16FlashBus:
     tst r8, #1
     movne r9, r9, lsr #8
+#ifdef GBAR3_BLOCKDS
+    ldr pc, =memu_store8FlashBus
+.ltorg
+
+// Three command writes precede every programmed byte. Keep the common
+// masked-IRQ sequence in ITCM. Compare only address bits 0..15 and the
+// selected byte, including on mirrored and wider accesses.
+.section ".itcm", "ax"
+arm_func memu_store8FlashBus
+    mrs r10, cpsr
+    tst r10, #0x80
+    ldreq pc, =.LslowStore
+    ldr r10, =flashBus
+    ldrb r11, [r10]
+    cmp r11, #3
+    ldreq pc, =.LprogramByte
+    ldrhi pc, =.LslowStore
+    cmp r11, #2
+    bne .LcheckKey
+    ldrb r12, [r10, #1]        // identification mode
+    cmp r12, #0
+    ldrne pc, =.LslowStore
+.LcheckKey:
+    adr r12, .Lkeys
+    ldr r12, [r12, r11, lsl #2]
+    and r10, r9, #255
+    orr r10, r10, r8, lsl #16
+    cmp r10, r12
+    ldrne pc, =.LslowStore
+    ldr r10, =flashBus
+    add r11, r11, #1
+    strb r11, [r10]
+    bx lr
+.Lkeys:
+    .word 0x555500AA, 0x2AAA0055, 0x555500A0
+.ltorg
+.section ".ewram", "ax"
+#else
 .Lstore8FlashBus:
     // In ordinary abort dispatch IRQs are already masked. The canonical
     // unlock writes only advance the command phase; they cannot access FatFs.
@@ -151,6 +195,7 @@ flashBusStackEnd:
     strb r11, [r10]
     bx lr
 
+#endif
 .LprogramByte:
     mov r11, r10
     checkCachedSector .LslowStore

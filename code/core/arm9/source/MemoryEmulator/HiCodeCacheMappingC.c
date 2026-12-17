@@ -89,6 +89,9 @@ static inline void addBlock(u32 gbaAddress, const u8* romBlockData)
     ic_setLockdown(0, true);
 
     u32 tag0 = hicodeBlockAddress | (1 << 4);
+#ifdef GBAR3_BLOCKDS
+#pragma GCC unroll 2
+#endif
     for (u32 i = 0; i < HICODE_BLOCK_SIZE; i += 32)
     {
         ic_prefetch(&romBlockData[i]);

@@ -152,7 +152,11 @@ old_mode_5:
     cmpne r4, sp
     ldrne sp, irq_scanlineAlternate
     cmpne r4, sp
+#ifdef GBAR3_BLOCKDS
+    beq irq_emptyScanline
+#else
     ldreq pc, .LscanlineAddress
+#endif
 .LguestDispatch:
     ldr sp, DTCM(vm_cpsr)
 old_mode_6:
@@ -170,7 +174,11 @@ irq_scanlineCallback:
 .global irq_scanlineAlternate
 irq_scanlineAlternate:
     .word 0
+#ifdef GBAR3_BLOCKDS
+.LbiosFlags:   .word 0x03007FF8
+#else
     .space 4
+#endif
 #else
     nop
     nop
@@ -200,32 +208,43 @@ old_mode_abt:
     nop
     nop
 old_mode_8:
+#if defined(GBAR3_BLOCKDS) && !defined(GBAR3_TEST)
+    // Reserved mode entries 8..10 and 12..14. Keep live callbacks on
+    // the C++ path. Empty wrappers still check the live dispatcher and
+    // vector, but need neither a stack frame nor a VCOUNT read.
+    // Only IRQ SP and saved guest r4 are scratch. Preserve LR throughout.
+.global irq_emptyScanline
+irq_emptyScanline:
+    cmp r4, #0
+    ldrne pc, .LscanlineAddress
+    ldr r4, irq_scanlineSlot
+    ldr sp, .LaceSlot
+    cmp r4, sp
+    beq .LemptyAce
+    ldr sp, .LcitySlot
+    cmp r4, sp
+    subne sp, sp, #4              // Seaglass slot
+    cmpne r4, sp
+    bne .LguestDispatch
+    add r4, r4, #0x460
+    add r4, r4, #12               // handler = slot + 0x46c
+    ldr sp, .LbiosFlags
+    ldr sp, [sp, #4]
+    cmp sp, r4
+    bne .LguestDispatch
+    ldr sp, [sp, #-0x30]
+    ldr r4, .LcityWrapper
+    b .LcheckWrapper
+.LcitySlot:    .word 0x030014C8
+.LaceSlot:     .word 0x03003100
+.LcityWrapper: .word 0x080009DD
+.LaceWrapper:  .word 0x080007DD
+    .org old_mode_8 + 3*32
+#else
+    .rept 24
     nop
-    nop
-    nop
-    nop
-    nop
-    nop
-    nop
-    nop
-old_mode_9:
-    nop
-    nop
-    nop
-    nop
-    nop
-    nop
-    nop
-    nop
-old_mode_10:
-    nop
-    nop
-    nop
-    nop
-    nop
-    nop
-    nop
-    nop
+    .endr
+#endif
 old_mode_und:
     add r1, lr, #(vm_regs_und - vm_regs_irq)
     stmia r1, {r13,lr}^
@@ -236,32 +255,39 @@ old_mode_und:
     nop
     nop
 old_mode_12:
+#if defined(GBAR3_BLOCKDS) && !defined(GBAR3_TEST)
+.LemptyAce:
+    ldr sp, .LbiosFlags
+    ldr sp, [sp, #4]
+    add r4, r4, #0x480
+    cmp sp, r4
+    bne .LguestDispatch
+    ldr sp, [sp, #-0x34]
+    ldr r4, .LaceWrapper
+.LcheckWrapper:
+    cmp sp, r4
+    bne .LguestDispatch
+    ldr sp, .LbiosFlags
+    ldrh r4, [sp]
+    orr r4, r4, #2
+    strh r4, [sp]
+    ldr sp, irq_scanlineSlot
+    ldrh r4, [sp, #12]
+    orr r4, r4, #2
+    strh r4, [sp, #12]
+    ldr r4, DTCM(vm_emulatedIfImeIe)
+    bic r4, r4, #2
+    str r4, DTCM(vm_emulatedIfImeIe)
+    tst r4, r4, lsl #17           // only enabled VBlank can remain
+    bne .LguestDispatch
+    ldr r4, DTCM(vm_irqSavedR4)
+    subs pc, lr, #4
+    .org old_mode_12 + 3*32
+#else
+    .rept 24
     nop
-    nop
-    nop
-    nop
-    nop
-    nop
-    nop
-    nop
-old_mode_13:
-    nop
-    nop
-    nop
-    nop
-    nop
-    nop
-    nop
-    nop
-old_mode_14:
-    nop
-    nop
-    nop
-    nop
-    nop
-    nop
-    nop
-    nop
+    .endr
+#endif
 old_mode_sys:
     stmdb lr, {r13,lr}^
 jumpToIrqHandlerWithLdmiaLr:

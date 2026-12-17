@@ -55,7 +55,12 @@ and Cloud Burst past Ready. Check for sound breakup during saves. Wait for
 all writes to finish, power down normally, then start again and confirm the
 latest progress. Check DSi SD and DS flashcart launches separately.
 
-## Local validation of the v0.2.3 port
+## Performance follow-up
+
+See [the optimized test build](blocksds-optimization.md) for paired timing,
+audio buffer reuse, and remaining hardware checks.
+
+## Initial port validation (b475c8e)
 
 The test NDS is 233,984 bytes. Its SHA-256 is
 `7beaf5cb9230a685dec606ac6e5bed9e38ea32d45d6e5292ceca68f69aef1c4e`.
