@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Linked DMA fast-path logical 4 KiB boundaries and noncontiguous backing.
+"""Linked DMA ROM boundaries, noncontiguous backing and fixed-source VRAM fills.
 
 Synthetic ROM bytes only. Counts instructions, not physical ARM9 cycles.
 Does not model SD/cache coherency, IRQ timing, or hardware DMA.
@@ -51,7 +51,7 @@ for width in (2,4):
                     count[0]+=1
                     assert pc!=symbols['sdc_loadRomBlockDirect'], 'unexpected backing miss'
                     assert pc!=symbols['dma_immTransferSafe16' if width==2 else 'dma_immTransferSafe32'], 'did not exercise fast path'
-                cpu.hook_add(UC_HOOK_CODE,hook)
+                dma_hook=cpu.hook_add(UC_HOOK_CODE,hook)
                 cpu.emu_start(symbols['dma_immTransfer16' if width==2 else 'dma_immTransfer32'],0x0300e000,count=100000)
                 assert cpu.reg_read(UC_ARM_REG_PC)==0x0300e000
                 expected=data[4096-distance:4096-distance+length]
@@ -88,8 +88,100 @@ if 'selectClockBlock' in symbols:
     assert choose() == 4
     cpu.mem_write(symbols['sdc_recent'], struct.pack('<5H', *([1]*5)))
     assert choose() == 2
+    if 'touchMixerTracks' in symbols:
+        # Two score pointers, first/last active tracks, one inactive page.
+        player,tracks=0x03007300,0x0203faa0
+        def put32(addr,value):
+            cpu.mem_write(addr,struct.pack('<I',value))
+
+        pages=(0x610,0x611,0x612,0x613,0x614)
+        cpu.mem_write(symbols['sCacheBlockToRomBlock'],struct.pack('<5H',*pages))
+        for slot,page in enumerate(pages):
+            put32(table+4*page,cache+4096*slot)
+        put32(player,0x08610040)
+        put32(player+0x30,0x08611008)
+        for i,ptr in ((0,0x08612fff),(1,0x08614000),(2,0x07ffffff),
+                      (3,0x0a000000),(4,0x08615000),(15,0x08613001)):
+            track=tracks+i*0x50
+            cpu.mem_write(track,b'\x7f' if i==1 else b'\x80')
+            put32(track+0x40,ptr)
+        # Poison the entries just outside the ROM table so a bounds error
+        # would grant another chance to the otherwise inactive page.
+        for page in (-1,8192):
+            put32(table+4*page,cache+4096*4)
+        guards=((symbols['dma_mp2kHighRing'],2),(0x03007ff0,0x0203e300),
+                (0x0203e310,448),(player+0x2c,tracks),(player+8,16))
+        for addr,value in guards:
+            put32(addr,value)
+
+        def touch_tracks():
+            cpu.mem_write(symbols['sdc_recent'],bytes(512))
+            cpu.reg_write(UC_ARM_REG_LR,0x0300e000)
+            cpu.emu_start(symbols['touchMixerTracks'],0x0300e000,count=2000)
+            assert cpu.reg_read(UC_ARM_REG_PC)==0x0300e000
+            return cpu.mem_read(symbols['sdc_recent'],512)
+
+        for addr,value in guards:
+            put32(addr,value-1)
+            assert touch_tracks()==bytes(512),hex(addr)
+            put32(addr,value)
+        assert touch_tracks()==struct.pack('<4H',1,1,1,1)+bytes(504)
+        put32(symbols['sHand'],0)
+        forbidden=pages[3] | pages[4] << 16
+        assert choose(forbidden)==4
+        # Nested readers and the IRQ-protected last track retain their credit.
+        assert cpu.mem_read(symbols['sdc_recent'],10)==struct.pack('<5H',1,1,0,1,0)
+        assert choose(forbidden)==2
+        print('High mixer tracks, mode guards, residency and IRQ exclusions PASS')
     cpu.mem_write(symbols['sBlockCount'], bytes(4))
     assert choose() == 0xffff
     print('CLOCK DMA references, second chance, IRQ range, pinned and nested slots PASS')
+if 'patch_mixerSlot' in symbols:
+    # Use the BlocksDS image, including the real word fill routine. Stop at
+    # the original dispatcher for excluded transfers (some target MMIO).
+    cpu.hook_del(dma_hook)
+    cpu.mem_map(0x05fff000,0x22000)
+    cpu.mem_map(0x063ff000,0xa000)
+    safe=symbols['dma_immTransferSafe16']
+    cpu.hook_add(UC_HOOK_CODE,lambda uc,*_: uc.emu_stop(),begin=safe,end=safe)
+
+    def fill(src=0x03007ffe,dst=0x06000000,size=4096,mode=0,src_step=0,dst_step=1,fast=False):
+        cpu.mem_write(symbols['emu_ioRegisters'],bytes([mode | 0x80]))
+        cpu.mem_write(symbols['dma_transferRegister'],b'INIT')
+        cpu.reg_write(UC_ARM_REG_SP,0x0300f000)
+        cpu.mem_write(0x0300f000,struct.pack('<i',dst_step))
+        cpu.reg_write(UC_ARM_REG_LR,0x0300e000)
+        for reg,value in zip((UC_ARM_REG_R0,UC_ARM_REG_R1,UC_ARM_REG_R2,UC_ARM_REG_R3),
+                             (src,dst,size,src_step)):
+            cpu.reg_write(reg,value)
+        if fast:
+            target=dst if dst<0x06010000 else dst+0x3f0000
+            cpu.mem_write(src,b'\x2c\xa5')
+            cpu.mem_write(target-4,b'HEAD'+bytes(size)+b'TAIL')
+            if target!=dst:
+                cpu.mem_write(dst,b'\x55'*size)
+        cpu.emu_start(symbols['dma_immTransfer16'],0x0300e000,count=100000)
+        assert cpu.reg_read(UC_ARM_REG_PC)==(0x0300e000 if fast else safe),(src,dst,size,mode,src_step,dst_step)
+        if fast:
+            assert cpu.mem_read(target-4,size+8)==b'HEAD'+b'\x2c\xa5'*(size//2)+b'TAIL'
+            if target!=dst:
+                assert cpu.mem_read(dst,size)==b'\x55'*size
+        assert cpu.mem_read(symbols['dma_transferRegister'],4)==(b'\x2c\xa5'*2 if fast else b'INIT')
+
+    for page in range(24):
+        fill(dst=0x06000000+page*4096,mode=page%3,fast=True)
+    fill(src=0x0203fffe,dst=0x06017ffc,size=4,fast=True)
+    for mode in range(3,8):
+        fill(mode=mode)
+    for src in (0x02040000,0x03008000,0x04000000,0x08000000):
+        fill(src=src)
+    for dst in (0x02010000,0x05000000,0x06000002,0x0600fffc,0x06017ffc,0x06018000,0x07000000):
+        fill(dst=dst)
+    fill(size=0)
+    fill(size=6)
+    fill(src_step=-1)
+    fill(dst_step=0)
+    fill(dst_step=-1)
+    print('Fixed-source VRAM fill, tile mode banks, guards and safe dispatch PASS')
 print(f'{len(results)} linked DMA boundary/mirror/noncontiguous cases PASS; hardware NOT RUN')
 if args.output: args.output.write_text(json.dumps(results,indent=2)+'\n',encoding='utf-8')

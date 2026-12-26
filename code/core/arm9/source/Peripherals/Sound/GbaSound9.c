@@ -9,6 +9,7 @@
 #include "GbaSoundDefinitions.h"
 #include "GbaSoundIpcCommand.h"
 #include "GbaSound.h"
+#include "Peripherals/DmaTransfer.h"
 
 [[gnu::section(".ewram.bss"), gnu::aligned(32)]]
 gbas_shared_t gGbaSoundShared;
@@ -27,6 +28,9 @@ static const u8 sRegisterMasks[] =
 
 static void resetFifo(gbas_direct_channel_t* channel)
 {
+#ifdef GBAR3_BLOCKDS
+    dma_resetSoundReserve(channel - gGbaSoundShared.directChannels);
+#endif
     channel->readOffset = 0;
     channel->writeOffset = 0;
 }
@@ -65,6 +69,9 @@ static void writeGbAudioReg(u32 reg, u32 val)
     }
 }
 
+#ifdef GBAR3_BLOCKDS
+[[gnu::section(".ewram")]]
+#endif
 void gbas_init(void)
 {
     memset(&gGbaSoundShared, 0, sizeof(gGbaSoundShared));

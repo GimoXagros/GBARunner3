@@ -45,6 +45,32 @@ extern FIL gFile;
 static u32 sHand;
 u16 sdc_recent[SDC_BLOCK_COUNT];
 
+// Sequencer reads are interleaved with sample DMA. Give the currently
+// playing score the same second chance as DMA pages, without loading it.
+[[gnu::section(".ewram"), gnu::noinline]]
+static void touchMusicPage(u32 address)
+{
+    const u32 index = (address - 0x08000000) >> SDC_BLOCK_SHIFT;
+    if (index < SDC_ROM_BLOCK_COUNT)
+        sdc_touch(sdc_romBlockToCacheBlock[index]);
+}
+
+[[gnu::section(".ewram"), gnu::noinline]]
+static void touchMixerTracks(void)
+{
+    const vu32* player = (const vu32*)0x03007300;
+    if (dma_mp2kHighRing != MP2K_PUBLISHED_RING ||
+        *(vu32*)0x03007FF0 != 0x0203E300 || *(vu32*)0x0203E310 != 448 ||
+        player[0x2C / 4] != 0x0203FAA0 || *(vu8*)0x03007308 != 16)
+        return;
+
+    touchMusicPage(player[0]);
+    touchMusicPage(player[0x30 / 4]);
+    for (u32 track = 0x0203FAA0; track < 0x0203FFA0; track += 0x50)
+        if (*(vu8*)track & 0x80)
+            touchMusicPage(*(vu32*)(track + 0x40));
+}
+
 // Give recently executed code and DMA pages a second chance. Never recycle
 // a suspended reader's block, a pinned patch or the interrupted IRQ range.
 [[gnu::noinline]] static u32 selectClockBlock(u32 forbidden)
@@ -210,6 +236,7 @@ static void* loadRomBlock(u32 romBlock, u32 cacheBlock)
 #ifdef GBAR3_BLOCKDS
     if (cacheBlock == SDC_BLOCK_INVALID && dma_mp2kHighRing)
     {
+        touchMixerTracks();
         cacheBlock = selectClockBlock((arm_getCpsr() & 0x1F) == 0x12
             ? gSdCacheIrqForbiddenRomBlockReplacementRange : 0);
         if (cacheBlock == SDC_BLOCK_INVALID)

@@ -33,7 +33,12 @@ def main():
         cpu.emu_start(symbols[name], until, count=300)
         assert cpu.reg_read(UC_ARM_REG_PC) == until
 
-    for channel in (1, 2):
+    reads = []
+
+    def track(uc, op, a, n, v, data):
+        reads.extend(range(a, a + n))
+
+    def test_channel(channel):
         base = 0x0203e650 + (channel - 1) * 0x630
         fifo = 0x040000a0 + (channel - 1) * 4
         io = symbols["emu_ioRegisters"] + 0xb0 + 12 * channel
@@ -69,13 +74,11 @@ def main():
             assert [cpu.reg_read(r) for r in REGS[:4]] == [expected, fifo, 16, 1]
 
         if "patch_mixerSlot" not in symbols:  # Original toolchain, legacy ring only.
-            continue
+            return
         slots = symbols["dma_mixerSlots"]
         bit = 1 << channel
         direct = request - 36
-        reads = []
-        hook = cpu.hook_add(UC_HOOK_MEM_READ, lambda uc, op, a, n, v, data: reads.append(a),
-                            begin=base, end=base + 1343)
+        hook = cpu.hook_add(UC_HOOK_MEM_READ, track, begin=base, end=base + 1343)
 
         def burst():
             # Run the actual linked transfer through the ARM7 shared FIFO.
@@ -136,8 +139,87 @@ def main():
         # The next legacy check stops at the transfer entry. Unicorn cached
         # that block for full execution above, so discard the old stop point.
         cpu.ctl_flush_tb()
+        return start, burst, base, cur
+
+    channels = [test_channel(1), test_channel(2)]
     if "patch_mixerSlot" in symbols:
-        print("Both channels passed slot credits, signed fade, silence and fresh resume checks")
+        slots = symbols["dma_mixerSlots"]
+        cpu.hook_add(UC_HOOK_MEM_READ, track, begin=channels[0][2], end=channels[1][2] + 1343)
+        zero = bytes(16)
+        quiet = (zero, zero)
+
+        def restart():
+            for start, _, base, _ in channels:
+                assert start(2, length=224) == base
+                assert start(2) == base
+            put(slots + 8, 6)  # Prime both readers.
+
+        def stereo(pair=None):
+            output = []
+            for ch, (start, burst, base, cur) in enumerate(channels):
+                src = get(cur)
+                slot, offset = divmod(src - base, 448)
+                ready = slots + 4 * (slot + 1)
+                if not ch:
+                    put(ready, 6 if pair else 0)
+                if pair:
+                    cpu.mem_write(src, pair[ch])
+                    if offset == 112:
+                        assert start(2) == src
+                output.append(burst())
+                assert sorted(reads) == (list(range(src, src + 16)) if pair else [])
+                assert get(cur) == (base + (src + 16 - base) % 1344 if pair else src)
+            return tuple(output)
+
+        restart()
+        # One nonzero byte on either side prevents reserve growth.
+        for i in range(16):
+            mark = (1 << (8 * i)).to_bytes(16, "little")
+            for pair in ((mark, zero), (zero, mark)):
+                assert stereo(pair) == pair
+        assert stereo(quiet) == quiet
+        assert stereo((mark, mark)) == quiet
+        restart()  # A mismatched restart must discard the queued marker.
+        assert stereo((mark, mark)) == (mark, mark)
+
+        # A request arriving inside the guest's 0x8440 rearm window
+        # cannot read past the current credit or bypass queued samples.
+        assert stereo(quiet) == quiet
+        for ch in (1, 2):
+            put(symbols["emu_ioRegisters"] + 0xba + 12 * ch, 0x8440, 2)
+        assert stereo((mark, mark)) == quiet
+        for start, _, base, cur in channels:
+            assert start(2) == get(cur) == base + 48
+        assert stereo() == (mark, mark)
+        restart()
+        # Explicit FIFO resets drop queued samples. A non-burst-aligned
+        # cursor from another DMA mode must not carry into the guest ring.
+        assert stereo(quiet) == quiet
+        assert stereo((mark, mark)) == quiet
+        for index, (start, _, base, cur) in enumerate(channels):
+            call("dma_resetSoundReserve", index)
+        assert stereo((mark, mark)) == (mark, mark)
+        for start, _, base, cur in channels:
+            put(cur, base + 1340)
+            assert start(2) == base
+        restart()
+        # Discover the bounded delay at the FIFO, without depending on the
+        # reserve layout. Force multiple wraps of the reserve and guest ring.
+        span = 6 * 84
+        for _ in range(span):
+            assert stereo(quiet) == quiet
+        sent = [tuple(i.to_bytes(2, "little") + bytes([s & 255]) * 14 for s in (95, -95))
+                for i in range(span)]
+        played = [stereo(pair) for pair in sent]
+        delay = played.index(sent[0])
+        assert 0 < delay < span and played[:delay] == [quiet] * delay
+        played.extend(stereo() for _ in range(delay))
+        assert played[delay:] == sent
+        assert stereo() == tuple(bytes((s * i >> 4) & 255 for i in range(15, -1, -1))
+                                 for s in (95, -95))
+        assert stereo() == quiet
+        assert stereo(sent[0]) == sent[0]
+        print("Both channels passed slot credits, stereo reserve, signed fade and fresh resume checks")
     print("Both channels passed ring wrap, restart jitter, inactive request and fallback checks")
 
 

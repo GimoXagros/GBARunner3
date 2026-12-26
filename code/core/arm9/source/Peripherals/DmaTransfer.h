@@ -29,6 +29,9 @@ void dma_init(void);
 enum { MP2K_HIGH_RING = 1, MP2K_PUBLISHED_RING = 2 };
 extern u32 dma_mp2kHighRing;
 void dma_serviceResidentSoundRequests(void);
+#ifdef GBAR3_BLOCKDS
+void dma_resetSoundReserve(unsigned index);
+#endif
 
 #ifdef __cplusplus
 }
