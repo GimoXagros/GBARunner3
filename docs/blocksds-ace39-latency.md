@@ -1,5 +1,7 @@
 # Unbound High audio latency and Ace battle entry
 
+For subsequent changes to combat reads, see the [SD cache follow-up](blocksds-ace39-cache.md).
+
 This local BlocksDS test follows the [six-frame continuity experiment](blocksds-ace39-continuity.md).
 The [issue 39 follow-up](https://github.com/GimoXagros/GBARunner3/issues/39#issuecomment-8097701968)
 reports slowdown and distortion on High on a DSi using its SD slot. The

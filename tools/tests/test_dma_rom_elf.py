@@ -8,9 +8,9 @@ import argparse
 import json
 import struct
 from pathlib import Path
-from unicorn import Uc, UC_ARCH_ARM, UC_MODE_ARM, UC_HOOK_CODE
+from unicorn import Uc, UC_ARCH_ARM, UC_MODE_ARM, UC_HOOK_CODE, UC_HOOK_MEM_WRITE
 from unicorn.arm_const import UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3, UC_ARM_REG_PC, UC_ARM_REG_SP, UC_ARM_REG_LR, UC_ARM_REG_CPSR
-from test_hicode_dispatch_elf import load_elf
+from test_hicode_dispatch_elf import REGS, load_elf
 
 p=argparse.ArgumentParser()
 p.add_argument('elf',type=Path)
@@ -67,6 +67,54 @@ for width in (2,4):
 if 'selectClockBlock' in symbols:
     # The preceding DMA crossed three disjoint slots. Reuse the linked machine.
     assert all(cpu.mem_read(symbols['sdc_recent'] + 2*i, 2) == b'\x01\x00' for i in (7,1,23))
+
+    # Scalar loads must credit the current physical slot, never a ROM page number.
+    table_addr=symbols['memu_romHitReturns']
+    assert table_addr%4==0,hex(table_addr)
+    sites=struct.unpack('<6I', cpu.mem_read(table_addr,24))
+    assert len(set(sites))==6
+    def instruction(addr):
+        assert addr%4==0 and 0<=addr<0x8000
+        return struct.unpack('<I',cpu.mem_read(addr,4))[0]
+    conds=(1,12,14,1,12,1)
+    assert [instruction(site) for site in sites]==[(cond<<28)|0x012fff1e for cond in conds]
+    cpu.reg_write(UC_ARM_REG_LR,0x0300e000)
+    cpu.emu_start(symbols['memu_enableRomHitTracking'],0x0300e000,count=200)
+    assert cpu.reg_read(UC_ARM_REG_PC)==0x0300e000
+    for site,cond in zip(sites,conds):
+        offset=(symbols['memu_markRomHit']-site-8)//4
+        assert instruction(site)==(cond<<28)|0x0a000000|(offset&0xffffff)
+    writes=[]
+    watch=cpu.hook_add(UC_HOOK_MEM_WRITE, lambda uc,kind,addr,size,value,_: writes.append((addr,size)))
+    for bits,mirror,offset,expected in ((8,0,5,0xab),(16,0,4,0xabcd),(16,0,5,0xab0000ab),
+                                      (16,0x06000000,4,0xabcd),(16,0x02000000,5,0xab0000ab),
+                                      (32,0,4,0x89ababcd)):
+        entry='memu_load16RomHi' if mirror else f'memu_load{bits}RomContinue'
+        guest=0x08678000+mirror+offset
+        for slot in (None,-1,256,0,137,255):
+            backing=cache+4096*slot if slot is not None else 0
+            if backing:
+                # Odd halfwords should rotate identically with either alignment model.
+                cpu.mem_write(backing+4, b'\xab'*4 if bits==16 and offset&1 else b'\xcd\xab\xab\x89')
+            cpu.mem_write(table+4*0x678,struct.pack('<I',backing))
+            cpu.reg_write(REGS[8],guest)
+            cpu.reg_write(REGS[11],table-0x20000)
+            cpu.reg_write(REGS[12],guest>>12 if bits==16 else guest & ~0xc00)
+            cpu.reg_write(UC_ARM_REG_LR,0x0300e000)
+            stop=0x0300e000 if backing else symbols[f'memu_load{bits}RomCacheMiss']
+            writes.clear()
+            cpu.emu_start(symbols[entry],stop,count=80)
+            case=(entry,hex(guest),slot)
+            assert cpu.reg_read(UC_ARM_REG_PC)==stop and cpu.reg_read(REGS[8])==guest,case
+            if backing:
+                assert cpu.reg_read(REGS[9])==expected,case
+            if backing and 0<=slot<256:
+                recent=symbols['sdc_recent']+slot*2
+                assert writes==[(recent,2)] and cpu.mem_read(recent,2)==b'\x01\x00',case
+            else:
+                assert not writes,case
+    cpu.hook_del(watch)
+    print('Scalar ROM hit credits, mirror, rotation, miss and backing bounds PASS')
 
     def choose(forbidden=0):
         cpu.reg_write(UC_ARM_REG_R0, forbidden)

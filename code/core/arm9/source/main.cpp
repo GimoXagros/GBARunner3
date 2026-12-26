@@ -382,9 +382,22 @@ extern "C" const u8 patch_mixerDispatch[64];
 // Expand its three variants once in cacheable, read-only executable padding.
 constexpr u32 mixerEntry = ROM_LINEAR_DS_ADDRESS + 0x1B8000;
 constexpr u32 mixerStride = 0x140;
-static constexpr u32 mixerBranch(u32 from, u32 to)
+static constexpr u32 armBranch(u32 from, u32 to)
 {
     return 0xEA000000u | (((to - from - 8) >> 2) & 0xFFFFFF);
+}
+
+extern "C" u32* const memu_romHitReturns[6];
+extern "C" void memu_markRomHit();
+
+// Only the verified mixer uses CLOCK. Leave the hot paths for other ROMs alone.
+extern "C" BOOT_EWRAM void memu_enableRomHitTracking()
+{
+    for (auto* site : memu_romHitReturns)
+    {
+        const u32 branch = armBranch(reinterpret_cast<u32>(site), reinterpret_cast<u32>(memu_markRomHit));
+        *site = (*site & 0xF0000000u) | (branch & 0x0FFFFFFFu);
+    }
 }
 
 extern "C" BOOT_EWRAM void patch_buildMixerLoops(const u8* code)
@@ -403,7 +416,7 @@ extern "C" BOOT_EWRAM void patch_buildMixerLoops(const u8* code)
             memcpy(lane + 12, ops + 8, 16);
         }
         auto* back = reinterpret_cast<u32*>(loop + mixerStride - 4);
-        *back = mixerBranch(reinterpret_cast<u32>(back), 0x0300634C);
+        *back = armBranch(reinterpret_cast<u32>(back), 0x0300634C);
     }
 }
 
@@ -428,7 +441,7 @@ BOOT_EWRAM static void installMixerLoops()
     if (*patch != 0xE59F2194)
         return;
     patch_buildMixerLoops(code);
-    *patch = mixerBranch(0x030061CC, mixerEntry);
+    *patch = armBranch(0x030061CC, mixerEntry);
     dc_flushRange(patch, sizeof(*patch));
 }
 
@@ -448,6 +461,7 @@ BOOT_EWRAM static void installMixerPatches()
         return;
 
     dma_mp2kHighRing = MP2K_PUBLISHED_RING;
+    memu_enableRomHitTracking();
     if (settings.enableRomInstructionCache)
         installMixerLoops();
     // Only the executable mirror needs the SWIs. Leave ROM data reads intact.
