@@ -1,4 +1,9 @@
+#ifdef GBAR3_BLOCKDS
+// First input in the SDK's IWRAM image. blocksds7.ld checks the address.
+.section .init, "ax"
+#else
 .text
+#endif
 
 .global _dldi_start
 _dldi_start:

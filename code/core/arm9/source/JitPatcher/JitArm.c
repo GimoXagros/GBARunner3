@@ -9,6 +9,7 @@
 static void armJitNotImplemented()
 {
     asm volatile ("bkpt #0");
+    __builtin_unreachable();
 }
 
 bool jit_processArmInstruction(u32* ptr)

@@ -22,6 +22,14 @@
 #include "FramerateAdjustment.h"
 #include "mmc/tmio.h"
 
+#ifdef GBAR3_BLOCKDS
+// The SDK CRT fills this flag before main. Owning its storage here avoids
+// linking the stock ARM7 system services and their conflicting SDMMC driver.
+extern "C" {
+    bool __dsimode;
+}
+#endif
+
 static FsIpcService sFsIpcService;
 static GbaSoundIpcService sGbaSoundIpcService;
 static SystemIpcService sSystemIpcService;
@@ -96,6 +104,11 @@ static void initializeArm7()
     rtos_initIrq();
     rtos_startMainThread();
 
+#ifdef GBAR3_BLOCKDS
+    // Both BlockDS CRTs leave IPC_SYNC at 7. Acknowledge the handoff before
+    // starting libtwl's separate A/B/C exchange with the ARM9 bootstrap.
+    ipc_setArm7SyncBits(0);
+#endif
     while (ipc_getArm9SyncBits() != 0);
 
     ipc_initFifoSystem();

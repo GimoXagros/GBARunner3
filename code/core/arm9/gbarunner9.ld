@@ -83,12 +83,14 @@ SECTIONS
    the linker would then create the section even if it turns out to
    be empty, which isn't pretty.  */
 	. = ALIGN(32 / 8);
+	PROVIDE (__bothinit_array_start = .);
 	PROVIDE (__preinit_array_start = .);
 	.preinit_array     : { KEEP (*(.preinit_array)) } >vrama AT> vramab :main = 0xff
 	PROVIDE (__preinit_array_end = .);
 	PROVIDE (__init_array_start = .);
 	.init_array     : { KEEP (*(.init_array)) } >vrama AT> vramab :main = 0xff
 	PROVIDE (__init_array_end = .);
+	PROVIDE (__bothinit_array_end = .);
 	PROVIDE (__fini_array_start = .);
 	.fini_array     : { KEEP (*(.fini_array)) } >vrama AT> vramab :main = 0xff
 	PROVIDE (__fini_array_end = .);
@@ -234,7 +236,7 @@ SECTIONS
 		KEEP (JitArmUndefinedLdrPcImm.o(.itcm))
 		. = 0x3000;
 		KEEP (ThumbGetRn.o(.itcm))
-		*(.itcm)
+		*(.itcm .itcm.*)
 		*.itcm*(.text .stub .text.*)
 		. = ALIGN(4);
 		__itcm_end = ABSOLUTE(.);

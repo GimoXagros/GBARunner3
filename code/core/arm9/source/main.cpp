@@ -30,6 +30,7 @@
 #include "SdCache/SdCache.h"
 #include "JitPatcher/JitCommon.h"
 #include "JitPatcher/JitArm.h"
+#include "JitPatcher/JitThumb.h"
 #include "Peripherals/Sound/GbaSound9.h"
 #include "Patches/HarvestMoonPatches.h"
 #include "Patches/BadMixerPatch.h"
@@ -122,7 +123,7 @@ BOOT_EWRAM static bool mountDsiSd()
     return true;
 }
 
-BOOT_EWRAM static bool mountAgbSemihosting()
+[[maybe_unused]] BOOT_EWRAM static bool mountAgbSemihosting()
 {
     FRESULT res = f_mount(&gFatFs, "pc:", 1);
     if (res != FR_OK)
@@ -214,9 +215,10 @@ BOOT_EWRAM static u32 loadGbaRom(const char* romPath)
 
     irq_identifyScanline(reinterpret_cast<const u8*>(ROM_LINEAR_DS_ADDRESS), linearBytes);
     // Unbound v2.1.1.1 mixer, including the PCM writer and VBlank DMA restart.
-    dma_mp2kHighRing = linearBytes == ROM_LINEAR_SIZE && gRomHeader.gameCode == GAMECODE("BPRE") &&
+    const bool highRing = linearBytes == ROM_LINEAR_SIZE && gRomHeader.gameCode == GAMECODE("BPRE") &&
         RtcPersistence::CalculateFnv1a(reinterpret_cast<const u8*>(ROM_LINEAR_DS_ADDRESS) + 0x1DC020,
                                      0xCAC) == 0x2F6E1997;
+    dma_mp2kHighRing = highRing ? MP2K_HIGH_RING : 0;
     UnboundCloudBurst::TryRelocate(gFile, gRomHeader.gameCode, reinterpret_cast<u8*>(ROM_LINEAR_DS_ADDRESS), linearBytes);
     HarvestMoonPatches().TryApplyPatches(gRomHeader.gameCode);
     if (BadMixerPatch().TryApplyPatch())
@@ -369,9 +371,49 @@ BOOT_EWRAM static void applyGameJitPatches()
     }
 }
 
+#ifdef GBAR3_BLOCKDS
+extern "C" void patch_mixerPublish();
+extern "C" void patch_mixerSlot();
+extern "C" void patch_soundModeByte();
+
+BOOT_EWRAM static void installMixerPatches()
+{
+    const auto& settings = gAppSettingsService.GetAppSettings().runSettings;
+    if (!dma_mp2kHighRing)
+        return;
+
+    auto* rom = reinterpret_cast<u8*>(ROM_LINEAR_DS_ADDRESS);
+    auto& publish = *reinterpret_cast<u16*>(rom + 0x77E);
+    auto& slot = *reinterpret_cast<u16*>(rom + 0x1DC072);
+    auto& mode = *reinterpret_cast<u16*>(rom + 0x1DD64E);
+    if (publish != 0x4910 || slot != 0x7904 || mode != 0x6028 ||
+        RtcPersistence::CalculateFnv1a(rom + 0x724, 0xA8) != 0x66FE4BD1 ||
+        RtcPersistence::CalculateFnv1a(rom + 0x1DD63C, 0x300) != 0xC2C8720F)
+        return;
+
+    dma_mp2kHighRing = MP2K_PUBLISHED_RING;
+    // Only the executable mirror needs the SWIs. Leave ROM data reads intact.
+    publish = 0xDFA0 + patch_addSwiPatch(reinterpret_cast<void*>(patch_mixerPublish));
+    slot = 0xDFA0 + patch_addSwiPatch(reinterpret_cast<void*>(patch_mixerSlot));
+    mode = 0xDFA0 + patch_addSwiPatch(reinterpret_cast<void*>(patch_soundModeByte));
+
+    // The Thumb scanner stops at a patch SWI. Seed all return paths.
+    if (settings.enableJit && !(settings.jitPatchAddresses && settings.jitPatchAddressCount))
+    {
+        jit_processThumbBlock(&publish + 1);
+        jit_processThumbBlock(&slot + 1);
+        jit_processThumbBlock(&mode + 1);
+        jit_processThumbBlock(reinterpret_cast<u16*>(rom + 0x1DD6C2));
+    }
+}
+#endif
+
 BOOT_EWRAM static void setupJit()
 {
     jit_init();
+#ifdef GBAR3_BLOCKDS
+    installMixerPatches();
+#endif
 
     const auto& runSettings = gAppSettingsService.GetAppSettings().runSettings;
     if (runSettings.enableJit)

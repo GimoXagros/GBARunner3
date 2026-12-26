@@ -59,7 +59,7 @@ extern void dc_invalidateRange(void* ptr, u32 byteCount);
 
 /// @brief Invalidates a single cache line.
 /// @param ptr A pointer to an address in the cache line to invalidate.
-static inline void dc_invalidateLine(void* ptr)
+static inline void dc_invalidateLine(const volatile void* ptr)
 {
     asm volatile("mcr p15, 0, %0, c7, c6, 1\n" :: "r"(((u32)ptr) & ~0x1F));
 }

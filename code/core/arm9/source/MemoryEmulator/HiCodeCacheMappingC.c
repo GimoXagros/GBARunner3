@@ -68,7 +68,11 @@ static inline void mapNewBlock(u32 gbaAddress, const u8* romBlockData)
     u32 tag0 = hicodeBlockAddress | (1 << 4);
     u32 tag1 = tag0 ^ 2048;
 
+#ifdef GBAR3_BLOCKDS
+#pragma GCC unroll 2
+#else
 #pragma GCC unroll 4
+#endif
     for (u32 i = 0; i < 2048; i += 32)
     {
         cache_setIndex(i);
@@ -89,6 +93,9 @@ static inline void addBlock(u32 gbaAddress, const u8* romBlockData)
     ic_setLockdown(0, true);
 
     u32 tag0 = hicodeBlockAddress | (1 << 4);
+#ifdef GBAR3_BLOCKDS
+#pragma GCC unroll 2
+#endif
     for (u32 i = 0; i < HICODE_BLOCK_SIZE; i += 32)
     {
         ic_prefetch(&romBlockData[i]);
@@ -104,6 +111,9 @@ ITCM_CODE void hic_mapRomBlock(u32 gbaAddress)
     gbaAddress &= ~0x06000000;
     const u8* romBlockData = sdc_getRomBlockWithoutIrqYielding(gbaAddress);
 
+#ifdef GBAR3_BLOCKDS
+    sdc_touch(romBlockData);
+#endif
     u32 region4Config = mpu_getRegion4();
     if ((region4Config & 1) && (gHicodeState.lastHicodeBlock & ~0x7FF) == (gbaAddress & ~0x7FF))
     {

@@ -1,0 +1,46 @@
+# Build alongside devkitARM without sharing any objects or generated headers.
+export BLOCKSDS ?= /opt/blocksds/core
+export WONDERFUL_TOOLCHAIN ?= /opt/wonderful
+export ROOT := $(CURDIR)
+export OUT := $(ROOT)/build/blocksds
+export LC_ALL := C
+export PATH := $(WONDERFUL_TOOLCHAIN)/bin:$(WONDERFUL_TOOLCHAIN)/toolchain/gcc-arm-none-eabi/bin:$(PATH)
+
+.PHONY: all check twl7 twl9 core7 core9 bootstrap clean
+PYTHON ?= python3
+all: bootstrap core7 $(OUT)/banner.bin
+	$(BLOCKSDS)/tools/ndstool/ndstool -c $(OUT)/GBARunner3.nds \
+	    -7 $(OUT)/core7/arm7.elf -9 $(OUT)/bootstrap/boot.elf \
+	    -t $(OUT)/banner.bin
+	$(PYTHON) ../tools/validate_nds_banner.py $(OUT)/GBARunner3.nds
+
+$(OUT)/banner.bin: bootstrap/icon.bmp ../tools/blocksds_banner.py ../tools/validate_nds_banner.py
+	@mkdir -p $(OUT)
+	$(PYTHON) -B ../tools/blocksds_banner.py $< $@
+
+core7: twl7
+core9: twl9
+bootstrap: core9
+
+twl7 twl9 core7 core9 bootstrap:
+	@mkdir -p $(OUT)/$@
+	+@$(MAKE) --no-print-directory -C $(OUT)/$@ -f $(ROOT)/blocksds/component.mk PART=$@
+
+ARM9 := $(OUT)/core9/arm9.elf
+ARM7 := $(OUT)/core7/arm7.elf
+TEST := $(PYTHON) -B ../tools/tests/test_
+check: all
+	$(TEST)blocksds_bootstrap.py $(OUT)
+	$(TEST)blocksds_arm7.py $(ARM7) $(OUT)/GBARunner3.nds
+	$(TEST)rtc_clock_elf.py $(ARM7)
+	$(TEST)sound_refill_elf.py $(ARM7)
+	$(TEST)storage_linked_arm.py $(ARM9) $(ARM7)
+	$(TEST)save_io_elf.py $(ARM9) --arm7 $(ARM7)
+	$(TEST)display_audit.py $(ARM9)
+	@set -e; for test in irq_callbacks sound_ring mixer_load mixer_phase sound_mode dma_rom hicode_dispatch \
+		jit_core thumb_literal_boundary rtc_loader rtc_boot_l4; do \
+		$(TEST)$${test}_elf.py $(ARM9); \
+	done
+
+clean:
+	rm -rf build/blocksds

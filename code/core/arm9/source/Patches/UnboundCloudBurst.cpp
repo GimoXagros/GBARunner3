@@ -19,6 +19,7 @@ namespace
     constexpr u32 divide = 0x001E460C;
     constexpr u32 delta = veneerOffset - (callOffset + 4);
     static_assert(delta < (1 << 22) && (delta & 1) == 0);
+    static_assert((callback & SDC_BLOCK_MASK) + callbackSize <= SDC_BLOCK_SIZE);
     static_assert((destination & SDC_BLOCK_MASK) + relocatedSize <= SDC_BLOCK_SIZE);
 
     [[gnu::section(".ewram"), gnu::noinline]]
@@ -42,6 +43,11 @@ namespace
     bool readKnownCallback(FIL& rom, u16* copy)
     {
         auto page = std::make_unique<u8[]>(SDC_BLOCK_SIZE);
+#ifdef GBAR3_BLOCKDS
+        // This build uses the project's nonthrowing array allocator.
+        if (!page)
+            return false;
+#endif
         if (!readAt(rom, callback & ~SDC_BLOCK_MASK, page.get(), SDC_BLOCK_SIZE) ||
             RtcPersistence::CalculateFnv1a(page.get(), SDC_BLOCK_SIZE) != 0x2C7E7E3C)
             return false;

@@ -127,6 +127,15 @@ for base, width, cpsr in product((0x0e000000, 0x0f000000), (8, 16, 32), (0x51, 0
     slow_writes = []
     slow = symbols['flash_busWrite8'] & ~1
     cpu.hook_add(UC_HOOK_CODE, lambda *args: slow_writes.append(True), begin=slow, end=slow)
+    # Wrong high address bytes must not be accepted as unlock keys.
+    for wrong in range(3):
+        for index, (address, byte) in enumerate(((0x5555, 0xAA), (0x2AAA, 0x55), (0x5555, 0xA0))):
+            if index == wrong:
+                address ^= 0x100
+            lane = (address % (width // 8)) * 8
+            bus_access(cpu, 'store', width, base + address, byte << lane, cpsr)
+        assert cpu.mem_read(symbols['flashBus'], 3) == bytes(3)
+    slow_writes.clear()
     # A wrong second unlock cancels the sequence. Restart using the mirrored address.
     sequence = ((0x5555, 0xaa), (0x2aaa, 0x54), (0x5555, 0xaa),
                 (0x2aaa, 0x55), (0x5555, 0x90))
@@ -141,6 +150,14 @@ for base, width, cpsr in product((0x0e000000, 0x0f000000), (8, 16, 32), (0x51, 0
             half = (half >> 8) | ((half & 255) << 24)
         assert bus_access(cpu, 'load', 16, base + id_offset, cpsr=cpsr) == half
         assert bus_access(cpu, 'load', 32, base + id_offset, cpsr=cpsr) == chip_id * 0x01010101
+    # Valid AA/55/A0 must not enable programming while reading chip ID.
+    # Other bus lanes deliberately contain noise for halfword/word accesses.
+    for address, value in ((0x5555, 0xaa), (0x2aaa, 0x55), (0x5555, 0xa0)):
+        shift = (address % (width // 8)) * 8
+        payload = (0xFFFFFFFF & ~(255 << shift)) | (value << shift)
+        bus_access(cpu, 'store', width, base + address, payload, cpsr)
+    assert cpu.mem_read(symbols['flashBus'], 2) == bytes([0, 1])
+    assert bus_access(cpu, 'load', 8, base, cpsr=cpsr) == 0xc2
     passed(f'guest-flash1m-bus-id-{base:08x}-store{width}-cpsr{cpsr:02x}')
 
 def fixture(failure='',nitro=False):
@@ -215,7 +232,14 @@ for bank, base, width, cpsr in product((0, 1), (0x0e000000, 0x0f000000), (8, 16,
         addr = symbols[name] & ~1
         cpu.hook_add(UC_HOOK_CODE, lambda *args, name=name: slow.append(name), begin=addr, end=addr)
     for value in (0xf0, 0xca):
-        command(0xa0)
+        if width == 8 and cpsr & 0x80 and '__bothinit_array_start' in symbols:
+            trace = []
+            hook = cpu.hook_add(UC_HOOK_CODE, lambda _, pc, *args: trace.append(pc))
+            command(0xa0)
+            cpu.hook_del(hook)
+            assert trace and max(trace) < 0x8000, "FLASH1M unlock left ITCM"
+        else:
+            command(0xa0)
         write(0x5000 + byte_offset, value)
     assert cpu.mem_read(symbols['flashBus'], 1) == b'\x00'
     assert cpu.mem_read(symbols['sFlashSectorDirty'], 1) == bytes([1 << (byte_offset // 512)])

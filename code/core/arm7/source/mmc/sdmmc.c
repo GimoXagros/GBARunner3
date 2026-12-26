@@ -3,7 +3,7 @@
 
 #include <stdalign.h>
 #include <string.h>
-#include <nds.h>
+#include "common.h"
 #include "mmc/sdmmc.h" // Includes types.h.
 #include "tmio.h"
 #include "mmc/mmc_spec.h"

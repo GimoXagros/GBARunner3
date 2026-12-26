@@ -4,7 +4,7 @@
 // Copyright (c) 2023 profi200
 
 #include <assert.h>
-#include <nds.h>
+#include "common.h"
 #include <libtwl/sys/swi.h>
 #include <libtwl/rtos/rtosIrq.h>
 #include <libtwl/rtos/rtosEvent.h>

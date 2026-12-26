@@ -11,6 +11,8 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
 RELEASES = {
+    "custom-v0.2.4": ("0be0248ac78556514b41601a90e0387d20945b7b",
+                      "17e41417a2f4e1472f065b5c7ccf2b070dcee77331503c6140f67aeaa90b6f2e"),
     "custom-v0.2.3": ("d1bac7b1543363907cf193fd48431468521e893d",
                       "46c4658435559243d4f662df8211b291893e999dc15c0c9451944370516cf818"),
     "custom-v0.2.2": ("495a51e40f6fdfb50a82b19efb9014e758062e21",
@@ -40,6 +42,9 @@ def package(tag, nds, out, archive):
     documents = {**DOCUMENTS, f"docs/releases/{tag}.md": f"README-{tag.removeprefix('custom-')}.md"}
     git = ["git", "-c", "core.autocrlf=false", "-C", str(ROOT)]
     subprocess.run([*git, "merge-base", "--is-ancestor", candidate, "HEAD"], check=True)
+    if tag == "custom-v0.2.4":
+        subprocess.run([*git, "diff", "--exit-code", "--quiet", candidate, "HEAD", "--",
+                        "code", "configs", "tools", ".gitmodules"], check=True)
     binary = nds.read_bytes()
     if digest(binary) != expected_digest:
         raise ValueError(f"NDS differs from verified build: {digest(binary)}")

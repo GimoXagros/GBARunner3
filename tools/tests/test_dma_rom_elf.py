@@ -64,5 +64,32 @@ for width in (2,4):
                 assert struct.unpack('<I',cpu.mem_read(symbols['dma_transferRegister'],4))[0]==last
                 results.append(dict(width=width,distance=distance,mirror=hex(mirror),bytes=length,
                     instructions=count[0],result='PASS'))
+if 'selectClockBlock' in symbols:
+    # The preceding DMA crossed three disjoint slots. Reuse the linked machine.
+    assert all(cpu.mem_read(symbols['sdc_recent'] + 2*i, 2) == b'\x01\x00' for i in (7,1,23))
+
+    def choose(forbidden=0):
+        cpu.reg_write(UC_ARM_REG_R0, forbidden)
+        cpu.reg_write(UC_ARM_REG_LR, 0x0300e000)
+        cpu.emu_start(symbols['selectClockBlock'], 0x0300e000, count=20000)
+        assert cpu.reg_read(UC_ARM_REG_PC) == 0x0300e000
+        return cpu.reg_read(UC_ARM_REG_R0)
+
+    # Only slots 0..4 available. Two nested readers hold 0 and 1.
+    cpu.mem_write(symbols['sBlockCount'], struct.pack('<I', 5))
+    cpu.mem_write(symbols['sHand'], struct.pack('<I', 6))
+    cpu.mem_write(symbols['sTabuLevel'], struct.pack('<I', 2))
+    cpu.mem_write(symbols['sTabuBlocks'], struct.pack('<II', 0, 1))
+    cpu.mem_write(symbols['sCacheBlockToRomBlock'], struct.pack('<5H', 0, 1, 20, 21, 22))
+    cpu.mem_write(symbols['sdc_recent'], struct.pack('<5H', 1, 1, 0, 1, 0))
+    assert choose(20 | 21 << 16) == 4
+    assert choose(20 | 21 << 16) == 3
+    assert choose(20 | 23 << 16) == 0xffff
+    assert choose() == 4
+    cpu.mem_write(symbols['sdc_recent'], struct.pack('<5H', *([1]*5)))
+    assert choose() == 2
+    cpu.mem_write(symbols['sBlockCount'], bytes(4))
+    assert choose() == 0xffff
+    print('CLOCK DMA references, second chance, IRQ range, pinned and nested slots PASS')
 print(f'{len(results)} linked DMA boundary/mirror/noncontiguous cases PASS; hardware NOT RUN')
 if args.output: args.output.write_text(json.dumps(results,indent=2)+'\n',encoding='utf-8')
