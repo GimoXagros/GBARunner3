@@ -1,9 +1,9 @@
-# Building the v0.2.3 application with BlocksDS
+# Building GBARunner3 Custom with BlocksDS
 
-This branch adds an opt-in application build alongside the pinned devkitARM
-build. The release tag, default makefile, CI and GoogleTest NDS stay on
-devkitARM. The two application builds use the same game settings, save files,
-RTC sidecars and libtwl revision.
+The [v0.2.4 release](releases/custom-v0.2.4.md) uses the BlocksDS application.
+The default makefile, nightly builds and GoogleTest NDS still use devkitARM.
+Both builds use the same game settings, save files, RTC sidecars and libtwl
+revision. The initial port measurements below predate the release.
 
 ## Build and verify
 
@@ -47,7 +47,7 @@ Omit `check` for a build with only the banner check. The application is
 
 ## Testing on hardware
 
-Keep your working v0.2.3 executable. Use a second filename for this test build
+Keep your working v0.2.3 executable. Use a second filename for v0.2.4
 and a separate directory with copies of the ROM, save and any RTC sidecars.
 Keep the same settings and BIOS. Check cold boot, a path with spaces, both
 grass encounters, the Lazarus city transition, Unbound Ace at High quality

@@ -5,7 +5,33 @@ on:
     types: [published]
 
 jobs:
+  verify-blocksds:
+    if: github.ref == 'refs/tags/custom-v0.2.4'
+    name: Verify published BlocksDS package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check the attached NDS and reproduce the archive from the tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STABLE_TAG: ${{ github.event.release.tag_name }}
+          IS_PRERELEASE: ${{ github.event.release.prerelease }}
+        run: |
+          test "$IS_PRERELEASE" = false
+          test "$STABLE_TAG" = custom-v0.2.4
+          test "$(git rev-parse "refs/tags/${STABLE_TAG}^{}")" = "$(git rev-parse HEAD)"
+          gh release download "$STABLE_TAG" --repo "$GITHUB_REPOSITORY" --pattern GBARunner3-Custom.zip
+          unzip -p GBARunner3-Custom.zip GBARunner3.nds > app.nds
+          python3 .github/scripts/package-stable.py --tag "$STABLE_TAG" --nds app.nds --out out --zip verified.zip
+          cmp verified.zip GBARunner3-Custom.zip
+
   build:
+    if: github.ref != 'refs/tags/custom-v0.2.4'
     runs-on: ubuntu-latest
     container: devkitpro/devkitarm:20241104
     name: Build with Docker using devkitARM
