@@ -51,6 +51,12 @@ readInstructionFromCache:
 
 #endif
 
+#if defined(GBAR3_BLOCKDS) && !defined(GBAR3_TEST)
+arm_func memu_stageMixer
+    ldr pc, =memu_copyMixer
+    .ltorg
+#endif
+
 #ifndef GBAR3_TEST // The test ROM uses synthetic memory handlers and never installs this path.
 .section ".text.mixerFetch", "ax"
 // Select the extra operand check at boot, before entering the VM. Leave

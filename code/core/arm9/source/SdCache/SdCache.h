@@ -18,6 +18,16 @@ extern vu32 gSdCacheIrqForbiddenRomBlockReplacementRange;
 extern "C" {
 #endif
 
+#ifdef GBAR3_BLOCKDS
+extern u16 sdc_recent[SDC_BLOCK_COUNT];
+static inline void sdc_touch(const void* data)
+{
+    const u32 block = ((u32)data - (u32)sdc_cache) >> SDC_BLOCK_SHIFT;
+    if (block < SDC_BLOCK_COUNT)
+        sdc_recent[block] = 1;
+}
+#endif
+
 /// @brief Loads a rom block into the cache. This method
 ///        assumes the block is not already in the cache.
 /// @param romAddress An address in the rom to load to the cache.

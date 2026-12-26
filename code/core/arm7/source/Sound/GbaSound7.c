@@ -23,9 +23,12 @@ static s8 updateDirectChannel(gbas_direct_channel_t* channel, gbas_direct_channe
 
     for (u32 i = timerOverflows; i > 0; --i)
     {
+        // ARM9 publishes the new write offset before clearing the request.
+        // Read the flag first so a completed refill cannot trigger a second request.
+        const bool pending = channel->dmaRequest;
         u32 readOffset = channel->readOffset;
         u32 fifoCount = (channel->writeOffset - readOffset);
-        if (!(fifoCount & 4) && !channel->dmaRequest)
+        if (!(fifoCount & 4) && !pending)
         {
             channel->dmaRequest = true;
             ipc_triggerArm7Irq();

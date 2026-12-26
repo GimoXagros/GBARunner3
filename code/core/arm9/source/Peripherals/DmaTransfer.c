@@ -239,6 +239,9 @@ static inline void dma_immTransferRomSrc(u32 src, u32 dst, u32 byteCount, bool d
     do
     {
         const void* cacheBlock = sdc_getRomBlock(src);
+#ifdef GBAR3_BLOCKDS
+        sdc_touch(cacheBlock);
+#endif
         u32 offset = src & SDC_BLOCK_MASK;
         u32 remainingInBlock = SDC_BLOCK_SIZE - offset;
         if (remainingInBlock > byteCount)

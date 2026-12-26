@@ -33,6 +33,7 @@ check: all
 	$(TEST)blocksds_bootstrap.py $(OUT)
 	$(TEST)blocksds_arm7.py $(ARM7) $(OUT)/GBARunner3.nds
 	$(TEST)rtc_clock_elf.py $(ARM7)
+	$(TEST)sound_refill_elf.py $(ARM7)
 	$(TEST)storage_linked_arm.py $(ARM9) $(ARM7)
 	$(TEST)save_io_elf.py $(ARM9) --arm7 $(ARM7)
 	$(TEST)display_audit.py $(ARM9)

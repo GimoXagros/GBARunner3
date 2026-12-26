@@ -7,6 +7,7 @@
 #include "cp15.h"
 #include "Cpsr.h"
 #include "SdCache.h"
+#include "Peripherals/DmaTransfer.h"
 #include "JitPatcher/JitCommon.h"
 
 typedef struct
@@ -39,6 +40,32 @@ static DWORD sClusterTable[512];
 
 // temporarily
 extern FIL gFile;
+
+#ifdef GBAR3_BLOCKDS
+static u32 sHand;
+u16 sdc_recent[SDC_BLOCK_COUNT];
+
+// Give recently executed code and DMA pages a second chance. Never recycle
+// a suspended reader's block, a pinned patch or the interrupted IRQ range.
+[[gnu::noinline]] static u32 selectClockBlock(u32 forbidden)
+{
+    for (u32 i = 0; i < 2 * sBlockCount; ++i)
+    {
+        if (sHand >= sBlockCount)
+            sHand = 0;
+        const u32 block = sHand++;
+        const u32 old = sCacheBlockToRomBlock[block];
+        if ((sTabuLevel > 0 && block == sTabuBlocks[0]) ||
+            (sTabuLevel > 1 && block == sTabuBlocks[1]) ||
+            ((forbidden & 0xFFFF) <= old && old < (forbidden >> 16)))
+            continue;
+        if (!sdc_recent[block])
+            return block;
+        sdc_recent[block] = 0;
+    }
+    return SDC_BLOCK_INVALID;
+}
+#endif
 
 /// @brief Returns a cache block to replace.
 /// @return The index of the cache block to replace.
@@ -180,6 +207,18 @@ static void* loadRomBlock(u32 romBlock, u32 cacheBlock)
         return currentCacheBlock;
     }
 
+#ifdef GBAR3_BLOCKDS
+    if (cacheBlock == SDC_BLOCK_INVALID && dma_mp2kHighRing)
+    {
+        cacheBlock = selectClockBlock((arm_getCpsr() & 0x1F) == 0x12
+            ? gSdCacheIrqForbiddenRomBlockReplacementRange : 0);
+        if (cacheBlock == SDC_BLOCK_INVALID)
+        {
+            arm_restoreIrqs(irqs);
+            return NULL;
+        }
+    }
+#endif
     if (cacheBlock == SDC_BLOCK_INVALID)
     {
         cacheBlock = getBlockToReplace();
@@ -303,6 +342,10 @@ void sdc_init(void)
 {
     sRandomState = 0xA512ED48; // initial random seed
     sBlockCount = SDC_BLOCK_COUNT;
+#ifdef GBAR3_BLOCKDS
+    sHand = 0;
+    memset(sdc_recent, 0, sizeof(sdc_recent));
+#endif
     for (u32 i = 0; i < SDC_ROM_BLOCK_COUNT; i++)
     {
         sdc_romBlockToCacheBlock[i] = NULL;

@@ -1,5 +1,8 @@
 # BlocksDS performance follow-up for Custom v0.2.3
 
+See the [Ace battle follow-up](blocksds-ace39.md) for the later Direct Sound fix
+and paired DS and DSi results.
+
 The 233,984-byte candidate has SHA-256
 `635237313f372ac60405be00ccf0f30ceed930c5a65be4cf9e966d8f2ab99ed4`.
 The [build and hardware checklist](blocksds.md) still applies. Two clean
