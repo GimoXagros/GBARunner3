@@ -2,7 +2,7 @@
 import argparse
 from pathlib import Path
 
-from unicorn import Uc, UC_ARCH_ARM, UC_MODE_ARM
+from unicorn import Uc, UC_ARCH_ARM, UC_HOOK_MEM_READ, UC_MODE_ARM
 from unicorn.arm_const import UC_ARM_REG_CPSR, UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_SP
 from test_hicode_dispatch_elf import load_elf, REGS
 
@@ -21,6 +21,9 @@ def main():
 
     def put(addr, value, size=4):
         cpu.mem_write(addr, value.to_bytes(size, "little"))
+
+    def get(addr, size=4):
+        return int.from_bytes(cpu.mem_read(addr, size), "little")
 
     def call(name, *args, until=0x02010000):
         for reg, value in zip(REGS, args):
@@ -47,7 +50,7 @@ def main():
             put(io, src)
             put(io + 4, dst)
             call("dmaStartSound", channel, io, control)
-            return int.from_bytes(cpu.mem_read(cur, 4), "little")
+            return get(cur)
 
         for mismatch in (dict(enabled=0), dict(info=0), dict(magic=0), dict(src=base+16),
                          dict(dst=fifo+4), dict(control=0xb680), dict(slots=7, length=224),
@@ -64,6 +67,77 @@ def main():
             put(request, 1, 1)
             call("dma_dmaSound", channel, until=symbols["dma_immTransferSafe32"])
             assert [cpu.reg_read(r) for r in REGS[:4]] == [expected, fifo, 16, 1]
+
+        if "patch_mixerSlot" not in symbols:  # Original toolchain, legacy ring only.
+            continue
+        slots = symbols["dma_mixerSlots"]
+        bit = 1 << channel
+        direct = request - 36
+        reads = []
+        hook = cpu.hook_add(UC_HOOK_MEM_READ, lambda uc, op, a, n, v, data: reads.append(a),
+                            begin=base, end=base + 1343)
+
+        def burst():
+            # Run the actual linked transfer through the ARM7 shared FIFO.
+            offset = get(direct + 34, 2)
+            put(direct + 32, offset, 2)  # ARM7 consumed the previous request.
+            put(request, 1, 1)
+            reads.clear()
+            call("dma_dmaSound", channel)
+            assert not get(request, 1)
+            assert get(direct + 34, 2) == (offset + 4) % 8
+            data = cpu.mem_read(direct, 32)
+            return (data * 2)[4 * offset:4 * offset + 16]
+
+        # A mismatched format still performs ordinary sound DMA, even in mode 2.
+        cpu.mem_write(slots, bytes(16))
+        cpu.mem_write(base, bytes(range(16)))
+        assert start(2, length=224) == base
+        assert burst() == bytes(range(16)) and get(cur) == base + 16
+        assert start(2) == base
+        put(slots + 4, 6)
+        burst()  # First slot alone cannot start playback.
+        assert not reads and get(cur) == base
+        put(slots + 8, 6)
+        put(direct + 34, 6, 2)  # Include FIFO wraparound.
+        last = 95 if channel == 1 else -95
+        for slot in range(3):
+            ready = slots + 4 * (slot + 1)
+            put(ready, 6)
+            for i in range(28):
+                src = base + slot * 448 + 16 * i
+                if i == 7:
+                    assert start(2) == src
+                chunk = bytes([slot * 28 + i] * 15 + [last & 255])
+                cpu.mem_write(src, chunk)
+                assert burst() == chunk
+                assert get(cur) == base + (src + 16 - base) % 1344
+                assert get(ready) == (6 if i < 27 else 6 ^ bit)
+
+        # Only the opposite channel's bit remains. Fade, then wait in silence
+        # without fetching a stale burst or rewinding the source on rearm.
+        assert start(2) == base
+        fade = burst()
+        assert not reads and get(cur) == base and get(slots + 4) == (6 ^ bit)
+        assert fade == bytes((last * i >> 4) & 255 for i in range(15, -1, -1))
+        put(slots + 4, 0)
+        assert burst() == bytes(16) and not reads and get(cur) == base
+        put(slots + 4, 6)
+        cpu.mem_write(base, bytes(range(16)))
+        assert burst() == bytes(range(16)) and reads and get(cur) == base + 16
+        # A producer can revoke a slot mid-frame. Rearm must retain the offset.
+        put(slots + 4, 0)
+        burst()
+        assert not reads and get(cur) == base + 16 and start(2) == base + 16
+        put(slots + 4, bit)
+        cpu.mem_write(base + 16, bytes(range(16, 32)))
+        assert burst() == bytes(range(16, 32)) and get(cur) == base + 32
+        cpu.hook_del(hook)
+        # The next legacy check stops at the transfer entry. Unicorn cached
+        # that block for full execution above, so discard the old stop point.
+        cpu.ctl_flush_tb()
+    if "patch_mixerSlot" in symbols:
+        print("Both channels passed slot credits, signed fade, silence and fresh resume checks")
     print("Both channels passed ring wrap, restart jitter, inactive request and fallback checks")
 
 

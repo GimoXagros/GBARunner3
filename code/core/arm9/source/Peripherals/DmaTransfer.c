@@ -395,6 +395,54 @@ ITCM_CODE static void dmaStartVBlank(int channel, GbaDmaChannel* dmaIoBase, u32 
     emu_vblankDmaJumpInstructions[channel] = vblankDmaJumpInstructions[channel];
 }
 
+#ifdef GBAR3_BLOCKDS
+// [0] holds the producer index (bit 8 = completed). [1..3] each have
+// independent DMA1 and DMA2 credits. Both sides update these with IRQs masked.
+vu32 dma_mixerSlots[4];
+static u32 sPriming;
+
+[[gnu::section(".ewram"), gnu::noinline]]
+#else
+inline
+#endif
+static void dmaSoundBurst(unsigned channel, u32 src, int step, u32 control)
+{
+    const u32 end = sSoundRingEnd[channel];
+    const u32 base = end - HIGH_RING_BYTES;
+    u32 next = src + step * 16;
+    if (end && control == 0xB600)
+    {
+#ifdef GBAR3_BLOCKDS
+        if (dma_mp2kHighRing == MP2K_PUBLISHED_RING && src - base < HIGH_RING_BYTES)
+        {
+            const unsigned slot = 1 + (src - base) / HIGH_FRAME_BYTES;
+            const u32 bit = 1u << channel;
+            // At startup leave one extra completed slot for a late mix.
+            if ((sPriming & bit) && (dma_mixerSlots[2] & bit))
+                sPriming &= ~bit;
+            if ((sPriming & bit) || !(dma_mixerSlots[slot] & bit))
+            {
+                // The guest can stop mixing for several frames on map load.
+                // Drain the last sample smoothly without replaying old PCM.
+                gbas_direct_channel_t* out = &gGbaSoundShared.directChannels[channel - 1];
+                unsigned pos = out->writeOffset;
+                int sample = (s32)out->fifo[(pos - 1) & 7] >> 24;
+                for (int i = 15; i >= 0; --i)
+                    ((u8*)out->fifo)[(pos * 4 + 15 - i) & 31] = (sample * i) >> 4;
+                out->writeOffset = (pos + 4) & 7;
+                return;
+            }
+            if (next == base + slot * HIGH_FRAME_BYTES)
+                dma_mixerSlots[slot] = dma_mixerSlots[slot] & ~bit;
+        }
+#endif
+        if (next == end)
+            next = base;
+    }
+    dma_state.channels[channel].curSrc = next;
+    dma_immTransferSafe32(src, dma_state.channels[channel].curDst, 16, step, 0);
+}
+
 ITCM_CODE void dma_dmaSound(u32 channel)
 {
     dc_drainWriteBuffer();
@@ -421,12 +469,7 @@ ITCM_CODE void dma_dmaSound(u32 channel)
     int srcStep = getSrcStep(control);
     if (__builtin_expect(src >= 0x02000000, true))
     {
-        dma_state.channels[channel].curSrc += srcStep * 16;
-        const u32 end = sSoundRingEnd[channel];
-        if (end && src + 16 == end && control == 0xB600)
-            dma_state.channels[channel].curSrc = end - HIGH_RING_BYTES;
-        u32 dst = dma_state.channels[channel].curDst;
-        dma_immTransferSafe32(src, dst, 16, srcStep, 0);
+        dmaSoundBurst(channel, src, srcStep, control);
     }
 
     directChannel->dmaRequest = false;
@@ -491,11 +534,23 @@ static void dmaStartSound(int channel, GbaDmaChannel* dmaIoBase, u32 value)
         *(vu32*)0x03007FF0 == 0x0203E300 && *(vu32*)0x0203E300 - 0x68736D53u <= 1 &&
         *(vu8*)0x0203E30B == 3 && *(vu32*)0x0203E310 == HIGH_FRAME_BYTES)
     {
-        // A delayed restart must not rewind the bursts already consumed.
-        const u32 anchor = src + HIGH_RING_BYTES - HIGH_FRAME_BYTES;
+        // Keep the exact reader phase across the guest's periodic rearm.
+        const bool active = end == src + HIGH_RING_BYTES && next - src < HIGH_RING_BYTES;
+#ifdef GBAR3_BLOCKDS
+        if (dma_mp2kHighRing == MP2K_PUBLISHED_RING)
+        {
+            if (active)
+                dma_state.channels[channel].curSrc = next;
+            else
+                sPriming |= 1u << channel;
+        }
+        else
+#endif
+        {
+            const u32 anchor = src + HIGH_RING_BYTES - HIGH_FRAME_BYTES;
+            dma_state.channels[channel].curSrc = active && next >= anchor ? next : anchor;
+        }
         sSoundRingEnd[channel] = src + HIGH_RING_BYTES;
-        dma_state.channels[channel].curSrc = end == src + HIGH_RING_BYTES &&
-            next >= anchor && next < end ? next : anchor;
     }
 
     if (channel == 1)

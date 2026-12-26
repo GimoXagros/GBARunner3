@@ -37,7 +37,7 @@ check: all
 	$(TEST)storage_linked_arm.py $(ARM9) $(ARM7)
 	$(TEST)save_io_elf.py $(ARM9) --arm7 $(ARM7)
 	$(TEST)display_audit.py $(ARM9)
-	@set -e; for test in irq_callbacks sound_ring mixer_load dma_rom hicode_dispatch \
+	@set -e; for test in irq_callbacks sound_ring mixer_load mixer_phase sound_mode dma_rom hicode_dispatch \
 		jit_core thumb_literal_boundary rtc_loader rtc_boot_l4; do \
 		$(TEST)$${test}_elf.py $(ARM9); \
 	done

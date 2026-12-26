@@ -5,6 +5,9 @@ reports stutter and distorted music **after** the transition on DSi.
 The baseline is [BlocksDS-opt](blocksds-optimization.md) at `1706f50`.
 This is a local diagnostic build for v0.2.3.
 
+See the [DS mixer follow-up](blocksds-ace39-phase.md) for the remaining
+repeated reads, field return tests and DSi comparisons.
+
 ## Two independent timing problems
 
 1. ARM7 checked the Direct Sound write offset before the pending flag.
