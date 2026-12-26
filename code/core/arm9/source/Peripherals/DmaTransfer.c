@@ -430,9 +430,9 @@ static u32 sPriming;
 
 // Grow a bounded reserve only in pauses already present in both streams.
 // Fresh DMA always advances once. Late requests drain the reserve first.
-// Cap added latency at six mixer frames.
+// Cap added latency at two mixer frames.
 // The extra slot accepts a fresh burst before the oldest one is consumed.
-enum { RESERVE_BURSTS = 6 * (HIGH_FRAME_BYTES / 16) + 1 };
+enum { RESERVE_BURSTS = 2 * (HIGH_FRAME_BYTES / 16) + 1 };
 typedef struct { u32 words[4]; } SoundBurst;
 typedef struct
 {

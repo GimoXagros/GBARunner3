@@ -376,6 +376,62 @@ extern "C" void patch_mixerPublish();
 extern "C" void patch_mixerSlot();
 extern "C" void patch_soundModeByte();
 
+extern "C" const u8 patch_mixerDispatch[64];
+
+// The IWRAM mixer rewrites the interpolation instructions for each voice.
+// Expand its three variants once in cacheable, read-only executable padding.
+constexpr u32 mixerEntry = ROM_LINEAR_DS_ADDRESS + 0x1B8000;
+constexpr u32 mixerStride = 0x140;
+static constexpr u32 mixerBranch(u32 from, u32 to)
+{
+    return 0xEA000000u | (((to - from - 8) >> 2) & 0xFFFFFF);
+}
+
+extern "C" BOOT_EWRAM void patch_buildMixerLoops(const u8* code)
+{
+    auto* out = reinterpret_cast<u8*>(mixerEntry);
+    memcpy(out, patch_mixerDispatch, sizeof(patch_mixerDispatch));
+    for (u32 variant = 0; variant < 3; ++variant)
+    {
+        const u8* ops = code + 0x25C + 24 * variant;
+        auto* loop = out + sizeof(patch_mixerDispatch) + mixerStride * variant;
+        memcpy(loop, code + 0x100, mixerStride - 4);
+        for (u32 i = 0; i < 8; ++i)
+        {
+            auto* lane = loop + 12 + (i / 4) * 0x98 + (i % 4) * 0x24;
+            memcpy(lane, ops, 8);
+            memcpy(lane + 12, ops + 8, 16);
+        }
+        auto* back = reinterpret_cast<u32*>(loop + mixerStride - 4);
+        *back = mixerBranch(reinterpret_cast<u32>(back), 0x0300634C);
+    }
+}
+
+BOOT_EWRAM static void installMixerLoops()
+{
+    constexpr u32 source = 0x0880DDF0; // copied by the game to 0x03006110
+    const auto* padding = reinterpret_cast<const u8*>(mixerEntry);
+    for (u32 i = 0; i < sizeof(patch_mixerDispatch) + 3 * mixerStride; ++i)
+        if (padding[i] != 0xFF)
+            return;
+
+    alignas(4) u8 code[0x2A4];
+    const auto previousOffset = f_tell(&gFile);
+    UINT read = 0;
+    const bool loaded = f_lseek(&gFile, source - ROM_LINEAR_GBA_ADDRESS) == FR_OK &&
+        f_read(&gFile, code, sizeof(code), &read) == FR_OK && read == sizeof(code);
+    if (f_lseek(&gFile, previousOffset) != FR_OK || !loaded ||
+        RtcPersistence::CalculateFnv1a(code, sizeof(code)) != 0x20AA4BAD)
+        return;
+
+    auto* patch = static_cast<u32*>(sdc_loadRomBlockForPatching(0x0880DEAC));
+    if (*patch != 0xE59F2194)
+        return;
+    patch_buildMixerLoops(code);
+    *patch = mixerBranch(0x030061CC, mixerEntry);
+    dc_flushRange(patch, sizeof(*patch));
+}
+
 BOOT_EWRAM static void installMixerPatches()
 {
     const auto& settings = gAppSettingsService.GetAppSettings().runSettings;
@@ -392,6 +448,8 @@ BOOT_EWRAM static void installMixerPatches()
         return;
 
     dma_mp2kHighRing = MP2K_PUBLISHED_RING;
+    if (settings.enableRomInstructionCache)
+        installMixerLoops();
     // Only the executable mirror needs the SWIs. Leave ROM data reads intact.
     publish = 0xDFA0 + patch_addSwiPatch(reinterpret_cast<void*>(patch_mixerPublish));
     slot = 0xDFA0 + patch_addSwiPatch(reinterpret_cast<void*>(patch_mixerSlot));

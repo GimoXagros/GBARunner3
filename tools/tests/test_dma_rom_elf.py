@@ -126,6 +126,35 @@ if 'selectClockBlock' in symbols:
             assert touch_tracks()==bytes(512),hex(addr)
             put32(addr,value)
         assert touch_tracks()==struct.pack('<4H',1,1,1,1)+bytes(504)
+        if 'rememberFieldPages' in symbols:
+            def miss(callback, page):
+                put32(0x030030f4, callback)
+                cpu.mem_write(symbols['sdc_recent'], bytes(512))
+                cpu.reg_write(UC_ARM_REG_R0, page)
+                cpu.reg_write(UC_ARM_REG_LR, 0x0300e000)
+                cpu.emu_start(symbols['rememberFieldPages'], 0x0300e000, count=2000)
+                assert cpu.reg_read(UC_ARM_REG_PC) == 0x0300e000
+                return cpu.mem_read(symbols['sdc_recent'], 512)
+
+            load, battle = 0x08056809, 0x08011101
+            assert miss(load, 8191) == bytes(512)  # Valid page, never resident.
+            assert miss(load, pages[0]) == bytes(512)
+            put32(table+4*pages[0], cache+4096)
+            warm = bytes(2) + b'\x01\x00' + bytes(508)
+            assert miss(battle, 0) == warm  # Follow the new backing.
+            put32(0x0203e310, 224)
+            assert miss(battle, 0) == bytes(512)
+            put32(0x0203e310, 448)
+            for _ in range(40):
+                miss(load, pages[1])
+            miss(load, pages[4])
+            assert miss(battle, 0) == warm
+            put32(table+4*pages[1], 0)
+            assert miss(battle, 0) == bytes(512)
+            for slot, page in enumerate(pages):
+                put32(table+4*page, cache+4096*slot)
+            touch_tracks()
+
         put32(symbols['sHand'],0)
         forbidden=pages[3] | pages[4] << 16
         assert choose(forbidden)==4

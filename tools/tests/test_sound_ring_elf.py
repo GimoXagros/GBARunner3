@@ -212,7 +212,7 @@ def main():
                 for i in range(span)]
         played = [stereo(pair) for pair in sent]
         delay = played.index(sent[0])
-        assert 0 < delay < span and played[:delay] == [quiet] * delay
+        assert delay == 2 * (448 // 16) and played[:delay] == [quiet] * delay
         played.extend(stereo() for _ in range(delay))
         assert played[delay:] == sent
         assert stereo() == tuple(bytes((s * i >> 4) & 255 for i in range(15, -1, -1))

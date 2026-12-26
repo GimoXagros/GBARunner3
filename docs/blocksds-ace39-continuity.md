@@ -1,5 +1,8 @@
 # Unbound High audio continuity after v0.2.4
 
+For the smaller reserve, faster mixer and extended DSi checks, see
+[the latency follow-up](blocksds-ace39-latency.md).
+
 Local BlocksDS experiment on top of [the v0.2.4 mixer changes](blocksds-ace39-phase.md).
 The test image is for the existing v0.2.4 installation. Keep the original NDS
 and back up the save and RTC files before switching builds.

@@ -71,6 +71,36 @@ static void touchMixerTracks(void)
             touchMusicPage(*(vu32*)(track + 0x40));
 }
 
+// The first reads in the field loader cluster in one guest callback on
+// return. Reuse their page numbers without pinning data or issuing I/O.
+enum { FIELD_PAGES = 40 };
+[[gnu::section(".ewram.bss")]] static struct
+{
+    u16 pages[FIELD_PAGES];
+    unsigned count;
+    bool loading;
+} sField;
+
+[[gnu::section(".ewram"), gnu::noinline]]
+static void rememberFieldPages(u32 romBlock)
+{
+    if (dma_mp2kHighRing != MP2K_PUBLISHED_RING || *(vu32*)0x03007FF0 != 0x0203E300)
+        return;
+    if (*(vu32*)0x030030F4 == 0x08056809)
+    {
+        if (!sField.loading)
+            sField.count = 0;
+        sField.loading = true;
+        if (sField.count < FIELD_PAGES && romBlock < SDC_ROM_BLOCK_COUNT)
+            sField.pages[sField.count++] = romBlock;
+        return;
+    }
+    sField.loading = false;
+    if (*(vu32*)0x0203E310 == 448)
+        for (unsigned i = 0; i < sField.count; ++i)
+            sdc_touch(sdc_romBlockToCacheBlock[sField.pages[i]]);
+}
+
 // Give recently executed code and DMA pages a second chance. Never recycle
 // a suspended reader's block, a pinned patch or the interrupted IRQ range.
 [[gnu::noinline]] static u32 selectClockBlock(u32 forbidden)
@@ -237,6 +267,7 @@ static void* loadRomBlock(u32 romBlock, u32 cacheBlock)
     if (cacheBlock == SDC_BLOCK_INVALID && dma_mp2kHighRing)
     {
         touchMixerTracks();
+        rememberFieldPages(romBlock);
         cacheBlock = selectClockBlock((arm_getCpsr() & 0x1F) == 0x12
             ? gSdCacheIrqForbiddenRomBlockReplacementRange : 0);
         if (cacheBlock == SDC_BLOCK_INVALID)
@@ -372,6 +403,7 @@ void sdc_init(void)
 #ifdef GBAR3_BLOCKDS
     sHand = 0;
     memset(sdc_recent, 0, sizeof(sdc_recent));
+    memset(&sField, 0, sizeof(sField));
 #endif
     for (u32 i = 0; i < SDC_ROM_BLOCK_COUNT; i++)
     {
