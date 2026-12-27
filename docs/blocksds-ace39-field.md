@@ -1,5 +1,8 @@
 # Unbound High and the first field reload after Ace
 
+For the follow-up on the Korean combat and English return regressions,
+see [v0.2.5](releases/custom-v0.2.5.md).
+
 This local BlocksDS test compares [the scalar ROM hit build](blocksds-ace39-cache.md)
 at `60a2fe6` with the candidate below. Both use the same two-frame audio
 reserve. No ROM, save, configuration or mixer changes are required.

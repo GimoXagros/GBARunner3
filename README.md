@@ -10,16 +10,17 @@ by title, ROM revision, console mode, storage device and launcher.
 
 ## Current stable release
 
-[GBARunner3 Custom v0.2.4](https://github.com/GimoXagros/GBARunner3/releases/tag/custom-v0.2.4)
-ships the BlocksDS application. In Pokémon Unbound v2.1.1.1 at High quality,
-the first Ace battle no longer replayed stale samples in our DS and DSi
-melonDS tests. Brief audio gaps can still occur when loading the field.
-Hardware listening checks are pending.
-[Release notes](docs/releases/custom-v0.2.4.md) · [Screenshots and counters](docs/releases/evidence/v0.2.4/README.md)
+[GBARunner3 Custom v0.2.5](https://github.com/GimoXagros/GBARunner3/releases/tag/custom-v0.2.5)
+improves High audio delivery and reduces SD reads during the first Ace battle
+and field return in Pokémon Unbound v2.1.1.1. English and Korean entered
+combat faster in paired DS and DSi SD melonDS runs. The maintainer reported
+good sound and speed on 2DS + DSpico with the preceding test build `8611514`.
+The final cache changes still need hardware listening checks.
+[Release notes and measurements](docs/releases/custom-v0.2.5.md) · [Issue #39](https://github.com/GimoXagros/GBARunner3/issues/39)
 
 ## Installation
 
-1. Download [GBARunner3-Custom.zip](https://github.com/GimoXagros/GBARunner3/releases/download/custom-v0.2.4/GBARunner3-Custom.zip) from the stable release page and check its hashes.
+1. Download [GBARunner3-Custom.zip](https://github.com/GimoXagros/GBARunner3/releases/download/custom-v0.2.5/GBARunner3-Custom.zip) from the stable release page and check its hashes.
    Back up existing `.sav`, `.g3rtc*` files and personal settings.
 2. Copy `GBARunner3.nds` to the location expected by your launcher.
 3. Compare and merge the included 304 `_gba/configs` files into `/_gba/configs`
@@ -86,13 +87,13 @@ the [historical v0.1.3 record](docs/v013-release.md).
 
 ## Building
 
-For the v0.2.4 application, follow the [BlocksDS setup](docs/blocksds.md).
+For the v0.2.5 application, follow the [BlocksDS setup](docs/blocksds.md).
 Use the release tag and its pinned submodule.
 
 ```sh
 git clone --recursive https://github.com/GimoXagros/GBARunner3.git
 cd GBARunner3
-git checkout custom-v0.2.4
+git checkout custom-v0.2.5
 git submodule update --init --recursive
 make -C code -f Makefile.blocksds -j4 check
 ```
