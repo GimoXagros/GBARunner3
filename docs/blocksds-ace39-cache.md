@@ -1,5 +1,7 @@
 # Unbound High and SD cache reuse in the Ace battle
 
+For subsequent changes, see [field return after the Ace battle](blocksds-ace39-field.md).
+
 This local BlocksDS test follows the [two-frame build](blocksds-ace39-latency.md)
 at `37a9281`. It keeps the mixer, the two-frame reserve (at most about
 33.5 ms of additional buffering), and the field loader's 40-page limit.

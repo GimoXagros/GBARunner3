@@ -72,13 +72,15 @@ static void touchMixerTracks(void)
 }
 
 // The first reads in the field loader cluster in one guest callback on
-// return. Reuse their page numbers without pinning data or issuing I/O.
-enum { FIELD_PAGES = 40 };
+// return. Limit ongoing credits so the combat working set can still fit.
+enum { FIELD_PAGES = 20 };
 [[gnu::section(".ewram.bss")]] static struct
 {
     u16 pages[FIELD_PAGES];
     unsigned count;
     bool loading;
+    bool hasSnapshot;
+    u16 resident[SDC_BLOCK_COUNT];
 } sField;
 
 [[gnu::section(".ewram"), gnu::noinline]]
@@ -89,13 +91,33 @@ static void rememberFieldPages(u32 romBlock)
     if (*(vu32*)0x030030F4 == 0x08056809)
     {
         if (!sField.loading)
+        {
+            if (sField.hasSnapshot && *(vu32*)0x0203E310 == 448)
+            {
+                // On return, favor surviving field data over the previous scene.
+                memset(sdc_recent, 0, sizeof(sdc_recent));
+                for (unsigned i = 0; i < SDC_BLOCK_COUNT; ++i)
+                {
+                    const u32 page = sField.resident[i];
+                    if (page < SDC_ROM_BLOCK_COUNT)
+                        sdc_touch(sdc_romBlockToCacheBlock[page]);
+                }
+            }
             sField.count = 0;
+        }
         sField.loading = true;
         if (sField.count < FIELD_PAGES && romBlock < SDC_ROM_BLOCK_COUNT)
             sField.pages[sField.count++] = romBlock;
         return;
     }
-    sField.loading = false;
+    if (sField.loading)
+    {
+        // A nearly warm load can miss just one page. Keep the other resident IDs for the next visit.
+        sField.hasSnapshot = sField.count < FIELD_PAGES;
+        if (sField.hasSnapshot)
+            memcpy(sField.resident, sCacheBlockToRomBlock, sizeof(sField.resident));
+        sField.loading = false;
+    }
     if (*(vu32*)0x0203E310 == 448)
         for (unsigned i = 0; i < sField.count; ++i)
             sdc_touch(sdc_romBlockToCacheBlock[sField.pages[i]]);
@@ -266,8 +288,8 @@ static void* loadRomBlock(u32 romBlock, u32 cacheBlock)
 #ifdef GBAR3_BLOCKDS
     if (cacheBlock == SDC_BLOCK_INVALID && dma_mp2kHighRing)
     {
-        touchMixerTracks();
         rememberFieldPages(romBlock);
+        touchMixerTracks(); // Restore active tracks after any field priority reset.
         cacheBlock = selectClockBlock((arm_getCpsr() & 0x1F) == 0x12
             ? gSdCacheIrqForbiddenRomBlockReplacementRange : 0);
         if (cacheBlock == SDC_BLOCK_INVALID)

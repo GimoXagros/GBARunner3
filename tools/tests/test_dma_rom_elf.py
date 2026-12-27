@@ -175,15 +175,17 @@ if 'selectClockBlock' in symbols:
             put32(addr,value)
         assert touch_tracks()==struct.pack('<4H',1,1,1,1)+bytes(504)
         if 'rememberFieldPages' in symbols:
-            def miss(callback, page):
+            def miss(callback, page, recent=bytes(512)):
                 put32(0x030030f4, callback)
-                cpu.mem_write(symbols['sdc_recent'], bytes(512))
+                cpu.mem_write(symbols['sdc_recent'], recent)
                 cpu.reg_write(UC_ARM_REG_R0, page)
                 cpu.reg_write(UC_ARM_REG_LR, 0x0300e000)
-                cpu.emu_start(symbols['rememberFieldPages'], 0x0300e000, count=2000)
+                cpu.emu_start(symbols['rememberFieldPages'], 0x0300e000, count=15000)
                 assert cpu.reg_read(UC_ARM_REG_PC) == 0x0300e000
                 return cpu.mem_read(symbols['sdc_recent'], 512)
 
+            reverse = symbols['sCacheBlockToRomBlock']
+            cpu.mem_write(reverse + 10, b'\xff' * 502)
             load, battle = 0x08056809, 0x08011101
             assert miss(load, 8191) == bytes(512)  # Valid page, never resident.
             assert miss(load, pages[0]) == bytes(512)
@@ -193,14 +195,52 @@ if 'selectClockBlock' in symbols:
             put32(0x0203e310, 224)
             assert miss(battle, 0) == bytes(512)
             put32(0x0203e310, 448)
-            for _ in range(40):
+            for _ in range(19):
                 miss(load, pages[1])
+            miss(load, pages[2])
             miss(load, pages[4])
-            assert miss(battle, 0) == warm
+            assert miss(battle, 0) == struct.pack('<3H', 0, 1, 1) + bytes(506)
+            put32(table+4*pages[2], 0)
             put32(table+4*pages[1], 0)
             assert miss(battle, 0) == bytes(512)
             for slot, page in enumerate(pages):
                 put32(table+4*page, cache+4096*slot)
+            # Full list on the last visit. Keep existing CLOCK flags on entry.
+            old = struct.pack('<H', 1) + bytes(510)
+            assert miss(load, 8191, old) == old
+            # One miss in a warm field must not keep the whole field hot in combat.
+            assert miss(battle, 0) == bytes(512)
+            # Move the first page to slot 4, drop its former occupant and reuse slot 0.
+            put32(table+4*pages[0], cache+4096*4)
+            put32(table+4*pages[4], 0)
+            cpu.mem_write(reverse, struct.pack('<5H', 99, *pages[1:4], pages[0]))
+            assert miss(load, 8191, old) == struct.pack('<5H', 0, 1, 1, 1, 1) + bytes(502)
+            assert miss(load, 8191, old) == old  # Only once per visit.
+            miss(battle, 0)
+            put32(0x0203e310, 224)
+            assert miss(load, 8191, old) == old
+            put32(0x0203e310, 448)
+            # Take a new snapshot without the last active track, then load it.
+            cpu.mem_write(reverse, struct.pack('<5H', *pages))
+            cpu.mem_write(reverse + 6, b'\xff\xff')
+            put32(table+4*pages[3], 0)
+            miss(battle, 0)
+            cpu.mem_write(reverse, struct.pack('<5H', *pages))
+            for slot, page in enumerate(pages):
+                put32(table+4*page, cache+4096*slot)
+            # Stop the real miss path at an empty CLOCK. Both the restored
+            # field (slot 4) and newly active track (slot 3) need credit.
+            put32(symbols['sBlockCount'], 0)
+            put32(0x030030f4, load)
+            cpu.mem_write(symbols['sCurrentFetch'], b'\xff\xff')
+            cpu.reg_write(UC_ARM_REG_R0, 8191)
+            cpu.reg_write(UC_ARM_REG_R1, 0xffff)
+            cpu.reg_write(UC_ARM_REG_LR, 0x0300e000)
+            cpu.emu_start(symbols['loadRomBlock'], 0x0300e000, count=20000)
+            assert cpu.reg_read(UC_ARM_REG_PC) == 0x0300e000
+            assert cpu.reg_read(UC_ARM_REG_R0) == 0
+            assert cpu.mem_read(symbols['sdc_recent'], 512) == struct.pack('<5H', *([1]*5)) + bytes(502)
+            put32(symbols['sBlockCount'], 5)
             touch_tracks()
 
         put32(symbols['sHand'],0)
