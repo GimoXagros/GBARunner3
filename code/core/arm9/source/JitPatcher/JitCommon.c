@@ -186,6 +186,12 @@ void jit_init(void)
     sJitEnabled = true;
 }
 
+[[gnu::section(".ewram")]]
+bool jit_isEnabled(void)
+{
+    return sJitEnabled;
+}
+
 void jit_disable(void)
 {
     sJitEnabled = false;

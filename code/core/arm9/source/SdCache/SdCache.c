@@ -45,6 +45,83 @@ extern FIL gFile;
 static u32 sHand;
 u16 sdc_recent[SDC_BLOCK_COUNT];
 
+// Sequencer reads are interleaved with sample DMA. Give the currently
+// playing score the same second chance as DMA pages, without loading it.
+[[gnu::section(".ewram"), gnu::noinline]]
+static void touchMusicPage(u32 address)
+{
+    const u32 index = (address - 0x08000000) >> SDC_BLOCK_SHIFT;
+    if (index < SDC_ROM_BLOCK_COUNT)
+        sdc_touch(sdc_romBlockToCacheBlock[index]);
+}
+
+[[gnu::section(".ewram"), gnu::noinline]]
+static void touchMixerTracks(void)
+{
+    const vu32* player = (const vu32*)0x03007300;
+    if (dma_mp2kHighRing != MP2K_PUBLISHED_RING ||
+        *(vu32*)0x03007FF0 != 0x0203E300 || *(vu32*)0x0203E310 != 448 ||
+        player[0x2C / 4] != 0x0203FAA0 || *(vu8*)0x03007308 != 16)
+        return;
+
+    touchMusicPage(player[0]);
+    touchMusicPage(player[0x30 / 4]);
+    for (u32 track = 0x0203FAA0; track < 0x0203FFA0; track += 0x50)
+        if (*(vu8*)track & 0x80)
+            touchMusicPage(*(vu32*)(track + 0x40));
+}
+
+// The first reads in the field loader cluster in one guest callback on
+// return. Limit ongoing credits so the combat working set can still fit.
+enum { FIELD_PAGES = 16 };
+[[gnu::section(".ewram.bss")]] static struct
+{
+    u16 pages[FIELD_PAGES];
+    unsigned count;
+    bool loading;
+    bool hasSnapshot;
+    u16 resident[SDC_BLOCK_COUNT];
+} sField;
+
+[[gnu::section(".ewram"), gnu::noinline]]
+static void rememberFieldPages(u32 romBlock)
+{
+    if (dma_mp2kHighRing != MP2K_PUBLISHED_RING || *(vu32*)0x03007FF0 != 0x0203E300)
+        return;
+    if (*(vu32*)0x030030F4 == 0x08056809)
+    {
+        if (!sField.loading)
+        {
+            if (sField.hasSnapshot && *(vu32*)0x0203E310 == 448)
+            {
+                // On return, favor surviving field data over the previous scene.
+                memset(sdc_recent, 0, sizeof(sdc_recent));
+                for (unsigned i = 0; i < SDC_BLOCK_COUNT; ++i)
+                {
+                    const u32 page = sField.resident[i];
+                    if (page < SDC_ROM_BLOCK_COUNT)
+                        sdc_touch(sdc_romBlockToCacheBlock[page]);
+                }
+            }
+            sField.count = 0;
+        }
+        sField.loading = true;
+        if (sField.count < FIELD_PAGES && romBlock < SDC_ROM_BLOCK_COUNT)
+            sField.pages[sField.count++] = romBlock;
+        return;
+    }
+    if (sField.loading)
+    {
+        // Hits never enter the miss list. Restore their credit only when the field returns.
+        memcpy(sField.resident, sCacheBlockToRomBlock, sizeof(sField.resident));
+        sField.hasSnapshot = true;
+        sField.loading = false;
+    }
+    if (*(vu32*)0x0203E310 == 448)
+        for (unsigned i = 0; i < sField.count; ++i)
+            sdc_touch(sdc_romBlockToCacheBlock[sField.pages[i]]);
+}
+
 // Give recently executed code and DMA pages a second chance. Never recycle
 // a suspended reader's block, a pinned patch or the interrupted IRQ range.
 [[gnu::noinline]] static u32 selectClockBlock(u32 forbidden)
@@ -105,7 +182,7 @@ static void publishCacheBlock(u32 romBlock, u32 cacheBlock)
     // publish as one ownership transaction, just like completed disk reads.
     const u32 irqs = arm_disableIrqs();
     void* previous = sdc_romBlockToCacheBlock[romBlock];
-    if (previous && previous != &sdc_cache[cacheBlock][0])
+    if ((u32)previous - (u32)sdc_cache < SDC_SIZE && previous != &sdc_cache[cacheBlock][0])
     {
         // Applies to successful disk reads AND synthesized out-of-file data.
 #ifdef GBAR3_HICODE_CACHE_MAPPING
@@ -210,6 +287,8 @@ static void* loadRomBlock(u32 romBlock, u32 cacheBlock)
 #ifdef GBAR3_BLOCKDS
     if (cacheBlock == SDC_BLOCK_INVALID && dma_mp2kHighRing)
     {
+        rememberFieldPages(romBlock);
+        touchMixerTracks(); // Restore active tracks after any field priority reset.
         cacheBlock = selectClockBlock((arm_getCpsr() & 0x1F) == 0x12
             ? gSdCacheIrqForbiddenRomBlockReplacementRange : 0);
         if (cacheBlock == SDC_BLOCK_INVALID)
@@ -324,7 +403,7 @@ void* sdc_loadRomBlockForPatching(u32 romAddress)
     u32 romBlock = ((romAddress << 7) >> 7) / SDC_BLOCK_SIZE;
     void* data = sdc_romBlockToCacheBlock[romBlock];
     // if not loaded at all yet, or not permanent
-    if (!data || (u32)data < (u32)&sdc_cache[sBlockCount][0])
+    if ((u32)data < (u32)&sdc_cache[sBlockCount][0] || (u32)data - (u32)sdc_cache >= SDC_SIZE)
     {
         if (sBlockCount == 0)
             sdc_storageFault(romAddress);
@@ -345,6 +424,7 @@ void sdc_init(void)
 #ifdef GBAR3_BLOCKDS
     sHand = 0;
     memset(sdc_recent, 0, sizeof(sdc_recent));
+    memset(&sField, 0, sizeof(sField));
 #endif
     for (u32 i = 0; i < SDC_ROM_BLOCK_COUNT; i++)
     {

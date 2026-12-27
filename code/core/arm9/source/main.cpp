@@ -376,6 +376,97 @@ extern "C" void patch_mixerPublish();
 extern "C" void patch_mixerSlot();
 extern "C" void patch_soundModeByte();
 
+extern "C" const u8 patch_mixerDispatch[64];
+
+// The IWRAM mixer rewrites the interpolation instructions for each voice.
+// Expand its three variants once in cacheable, read-only executable padding.
+constexpr u32 mixerEntry = ROM_LINEAR_DS_ADDRESS + 0x1B8000;
+constexpr u32 mixerStride = 0x140;
+constexpr u32 mixerPublish = 0x77E;
+constexpr u32 mixerSlot = 0x1DC072;
+constexpr u32 mixerMode = 0x1DD64E;
+static_assert(sizeof(patch_mixerDispatch) + 3 * mixerStride <= SDC_BLOCK_SIZE);
+
+// FLASH1M leaves the original save driver intact. The remaining boot
+// patches have pinned data pages, except for the mixer SWIs and loops.
+// Keep those executable-only changes out of ROM data reads.
+extern "C" BOOT_EWRAM void sdc_mapLinearData(bool directFlash)
+{
+    if (!directFlash || dma_mp2kHighRing != MP2K_PUBLISHED_RING || jit_isEnabled())
+        return;
+    for (u32 page = 0; page < ROM_LINEAR_SIZE / SDC_BLOCK_SIZE; ++page)
+    {
+        if (sdc_romBlockToCacheBlock[page] || page == mixerPublish / SDC_BLOCK_SIZE ||
+            page == mixerSlot / SDC_BLOCK_SIZE || page == mixerMode / SDC_BLOCK_SIZE ||
+            page == (mixerEntry - ROM_LINEAR_DS_ADDRESS) / SDC_BLOCK_SIZE)
+            continue;
+        sdc_romBlockToCacheBlock[page] = reinterpret_cast<void*>(ROM_LINEAR_DS_ADDRESS + page * SDC_BLOCK_SIZE);
+    }
+}
+
+static constexpr u32 armBranch(u32 from, u32 to)
+{
+    return 0xEA000000u | (((to - from - 8) >> 2) & 0xFFFFFF);
+}
+
+extern "C" u32* const memu_romHitReturns[6];
+extern "C" void memu_markRomHit();
+
+// Only the verified mixer uses CLOCK. Leave the hot paths for other ROMs alone.
+extern "C" BOOT_EWRAM void memu_enableRomHitTracking()
+{
+    for (auto* site : memu_romHitReturns)
+    {
+        const u32 branch = armBranch(reinterpret_cast<u32>(site), reinterpret_cast<u32>(memu_markRomHit));
+        *site = (*site & 0xF0000000u) | (branch & 0x0FFFFFFFu);
+    }
+}
+
+extern "C" BOOT_EWRAM void patch_buildMixerLoops(const u8* code)
+{
+    auto* out = reinterpret_cast<u8*>(mixerEntry);
+    memcpy(out, patch_mixerDispatch, sizeof(patch_mixerDispatch));
+    for (u32 variant = 0; variant < 3; ++variant)
+    {
+        const u8* ops = code + 0x25C + 24 * variant;
+        auto* loop = out + sizeof(patch_mixerDispatch) + mixerStride * variant;
+        memcpy(loop, code + 0x100, mixerStride - 4);
+        for (u32 i = 0; i < 8; ++i)
+        {
+            auto* lane = loop + 12 + (i / 4) * 0x98 + (i % 4) * 0x24;
+            memcpy(lane, ops, 8);
+            memcpy(lane + 12, ops + 8, 16);
+        }
+        auto* back = reinterpret_cast<u32*>(loop + mixerStride - 4);
+        *back = armBranch(reinterpret_cast<u32>(back), 0x0300634C);
+    }
+}
+
+BOOT_EWRAM static void installMixerLoops()
+{
+    constexpr u32 source = 0x0880DDF0; // copied by the game to 0x03006110
+    const auto* padding = reinterpret_cast<const u8*>(mixerEntry);
+    for (u32 i = 0; i < sizeof(patch_mixerDispatch) + 3 * mixerStride; ++i)
+        if (padding[i] != 0xFF)
+            return;
+
+    alignas(4) u8 code[0x2A4];
+    const auto previousOffset = f_tell(&gFile);
+    UINT read = 0;
+    const bool loaded = f_lseek(&gFile, source - ROM_LINEAR_GBA_ADDRESS) == FR_OK &&
+        f_read(&gFile, code, sizeof(code), &read) == FR_OK && read == sizeof(code);
+    if (f_lseek(&gFile, previousOffset) != FR_OK || !loaded ||
+        RtcPersistence::CalculateFnv1a(code, sizeof(code)) != 0x20AA4BAD)
+        return;
+
+    auto* patch = static_cast<u32*>(sdc_loadRomBlockForPatching(0x0880DEAC));
+    if (*patch != 0xE59F2194)
+        return;
+    patch_buildMixerLoops(code);
+    *patch = armBranch(0x030061CC, mixerEntry);
+    dc_flushRange(patch, sizeof(*patch));
+}
+
 BOOT_EWRAM static void installMixerPatches()
 {
     const auto& settings = gAppSettingsService.GetAppSettings().runSettings;
@@ -383,15 +474,18 @@ BOOT_EWRAM static void installMixerPatches()
         return;
 
     auto* rom = reinterpret_cast<u8*>(ROM_LINEAR_DS_ADDRESS);
-    auto& publish = *reinterpret_cast<u16*>(rom + 0x77E);
-    auto& slot = *reinterpret_cast<u16*>(rom + 0x1DC072);
-    auto& mode = *reinterpret_cast<u16*>(rom + 0x1DD64E);
+    auto& publish = *reinterpret_cast<u16*>(rom + mixerPublish);
+    auto& slot = *reinterpret_cast<u16*>(rom + mixerSlot);
+    auto& mode = *reinterpret_cast<u16*>(rom + mixerMode);
     if (publish != 0x4910 || slot != 0x7904 || mode != 0x6028 ||
         RtcPersistence::CalculateFnv1a(rom + 0x724, 0xA8) != 0x66FE4BD1 ||
         RtcPersistence::CalculateFnv1a(rom + 0x1DD63C, 0x300) != 0xC2C8720F)
         return;
 
     dma_mp2kHighRing = MP2K_PUBLISHED_RING;
+    memu_enableRomHitTracking();
+    if (settings.enableRomInstructionCache)
+        installMixerLoops();
     // Only the executable mirror needs the SWIs. Leave ROM data reads intact.
     publish = 0xDFA0 + patch_addSwiPatch(reinterpret_cast<void*>(patch_mixerPublish));
     slot = 0xDFA0 + patch_addSwiPatch(reinterpret_cast<void*>(patch_mixerSlot));
@@ -654,6 +748,9 @@ extern "C" void gbaRunnerMain(int argc, char* argv[])
     dma_init();
     gbas_init();
     gRomGpio.Initialize((rio_registers_t*)sdc_loadRomBlockForPatching(RIO_GBA_ADDRESS));
+#ifdef GBAR3_BLOCKDS
+    sdc_mapLinearData(directFlash);
+#endif
     dc_flushRange((void*)ROM_LINEAR_DS_ADDRESS, ROM_LINEAR_SIZE);
     dc_flushRange(gGbaBios, sizeof(gGbaBios));
     ic_invalidateAll();

@@ -109,6 +109,30 @@ arm_func patch_soundModeByte
     add lr, lr, #0x72
     movs pc, lr
 .ltorg
+
+// Copied ahead of three immutable 0x140-byte loops in the executable
+// mirror. Only stack-staged samples use them. Keep the original fault
+// address for direct ROM reads and the scratch-buffer fallback.
+.balign 4
+.global patch_mixerDispatch
+patch_mixerDispatch:
+    mov r2, r3, lsr #24
+    cmp r2, #3
+    bne 1f
+    ldr r2, 2f
+    cmp r0, r2
+    blo 5f
+    beq 5f + 0x140
+    b 5f + 0x280
+1:
+    ldr r2, 3f
+    ldr r2, [r2]
+    ldr pc, 4f
+2:  .word 0x03006384 // middle template
+3:  .word 0x03006368 // last template emitted in IWRAM
+4:  .word 0x030061D0 // resume after the displaced ldr
+    .space 64 - (. - patch_mixerDispatch)
+5:
 #endif
 
 .end

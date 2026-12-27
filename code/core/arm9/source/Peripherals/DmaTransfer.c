@@ -1,4 +1,7 @@
 #include "common.h"
+#ifdef GBAR3_BLOCKDS
+#include <ndsabi.h>
+#endif
 #include <string.h>
 #include <libtwl/gfx/gfxStatus.h>
 #include "Emulator/IoRegisters.h"
@@ -272,6 +275,26 @@ static inline bool fastDmaDestinationAllowed(u32 dstRegion)
     return mask & (1 << dstRegion);
 }
 
+#ifdef GBAR3_BLOCKDS
+// A map reset can fill all 96 KiB in a single guest callback. Only tile
+// modes map these two spans directly, with no palette or shadow writes.
+[[gnu::section(".ewram"), gnu::noinline]]
+static void dma_fillOrTransfer16(u32 src, u32 dst, u32 byteCount, int srcStep, int dstStep)
+{
+    if (srcStep == 0 && dstStep == 1 && byteCount && !((dst | byteCount) & 3) &&
+        (src - 0x02000000 < 0x40000 || src - 0x03000000 < 0x8000) &&
+        dst - 0x06000000 < 0x18000 && (emu_ioRegisters[GBA_REG_OFFS_DISPCNT] & 7) < 3 &&
+        byteCount <= (dst < 0x06010000 ? 0x06010000 : 0x06018000) - dst)
+    {
+        const u32 value = *(const u16*)src;
+        dma_transferRegister = value | (value << 16);
+        __ndsabi_wordset4((void*)translateAddress(dst), byteCount, dma_transferRegister);
+        return;
+    }
+    dma_immTransferSafe16(src, dst, byteCount, srcStep, dstStep);
+}
+#endif
+
 ITCM_CODE void dma_immTransfer16(u32 src, u32 dst, u32 byteCount, int srcStep, int dstStep)
 {
     src &= ~1;
@@ -294,7 +317,11 @@ ITCM_CODE void dma_immTransfer16(u32 src, u32 dst, u32 byteCount, int srcStep, i
         !fastDmaSourceAllowed(srcRegion) || !fastDmaDestinationAllowed(dstRegion) ||
         srcRegion != srcEndRegion || difference < 32)
     {
+#ifdef GBAR3_BLOCKDS
+        dma_fillOrTransfer16(src, dst, byteCount, srcStep, dstStep);
+#else
         dma_immTransferSafe16(src, dst, byteCount, srcStep, dstStep);
+#endif
         return;
     }
     if (src >= 0x08000000)
@@ -401,6 +428,73 @@ ITCM_CODE static void dmaStartVBlank(int channel, GbaDmaChannel* dmaIoBase, u32 
 vu32 dma_mixerSlots[4];
 static u32 sPriming;
 
+// Grow a bounded reserve only in pauses already present in both streams.
+// Fresh DMA always advances once. Late requests drain the reserve first.
+// Cap added latency at two mixer frames.
+// The extra slot accepts a fresh burst before the oldest one is consumed.
+enum { RESERVE_BURSTS = 2 * (HIGH_FRAME_BYTES / 16) + 1 };
+typedef struct { u32 words[4]; } SoundBurst;
+typedef struct
+{
+    unsigned head, tail;
+    bool quiet;
+    SoundBurst bursts[RESERVE_BURSTS];
+} SoundReserve;
+
+[[gnu::section(".ewram.bss")]] static SoundReserve sReserve[2];
+
+[[gnu::section(".ewram")]]
+void dma_resetSoundReserve(unsigned index)
+{
+    sReserve[index].tail = sReserve[index].head;
+    sReserve[index].quiet = false;
+}
+
+static inline unsigned nextBurst(unsigned index)
+{
+    return index + 1 == RESERVE_BURSTS ? 0 : index + 1;
+}
+
+[[gnu::section(".ewram"), gnu::noinline]]
+static void dma_outputHigh(u32 src, unsigned channel)
+{
+    SoundReserve* q = &sReserve[channel - 1];
+    if (src)
+    {
+        SoundBurst* tail = &q->bursts[q->tail];
+        memcpy(tail, (const void*)src, sizeof(*tail));
+        dma_transferRegister = tail->words[3];
+        q->quiet = !(tail->words[0] | tail->words[1] | tail->words[2] | tail->words[3]);
+        q->tail = nextBurst(q->tail);
+    }
+
+    const SoundBurst* pcm = &q->bursts[q->head];
+    gbas_direct_channel_t* out = &gGbaSoundShared.directChannels[channel - 1];
+    unsigned pos = out->writeOffset;
+    if (pos <= 4)
+        memcpy(&out->fifo[pos], pcm, sizeof(*pcm));
+    else
+        for (unsigned i = 0; i < 4; ++i)
+            out->fifo[(pos + i) & 7] = pcm->words[i];
+    asm volatile("" ::: "memory");
+    out->writeOffset = (pos + 4) & 7;
+    q->head = nextBurst(q->head);
+
+    if (src && q->quiet && sReserve[2 - channel].quiet &&
+        dma_state.channels[1].curSrc + 0x630 == dma_state.channels[2].curSrc &&
+        nextBurst(sReserve[0].tail) != sReserve[0].head &&
+        nextBurst(sReserve[1].tail) != sReserve[1].head)
+    {
+        for (unsigned i = 0; i < 2; ++i)
+        {
+            SoundReserve* r = &sReserve[i];
+            r->bursts[r->tail] = (SoundBurst){0};
+            r->tail = nextBurst(r->tail);
+            r->quiet = false;
+        }
+    }
+}
+
 [[gnu::section(".ewram"), gnu::noinline]]
 #else
 inline
@@ -410,10 +504,17 @@ static void dmaSoundBurst(unsigned channel, u32 src, int step, u32 control)
     const u32 end = sSoundRingEnd[channel];
     const u32 base = end - HIGH_RING_BYTES;
     u32 next = src + step * 16;
-    if (end && control == 0xB600)
+#ifdef GBAR3_BLOCKDS
+    // During MP2K rearm a pending sound request can see the temporary
+    // immediate word transfer. It must consume the same queue and credit.
+    const bool rearming = control == 0x8440 && dma_mp2kHighRing == MP2K_PUBLISHED_RING;
+#else
+    const bool rearming = false;
+#endif
+    if (end && (control == 0xB600 || rearming))
     {
 #ifdef GBAR3_BLOCKDS
-        if (dma_mp2kHighRing == MP2K_PUBLISHED_RING && src - base < HIGH_RING_BYTES)
+        if (dma_mp2kHighRing == MP2K_PUBLISHED_RING && src - base < HIGH_RING_BYTES && !(src & 15))
         {
             const unsigned slot = 1 + (src - base) / HIGH_FRAME_BYTES;
             const u32 bit = 1u << channel;
@@ -422,6 +523,12 @@ static void dmaSoundBurst(unsigned channel, u32 src, int step, u32 control)
                 sPriming &= ~bit;
             if ((sPriming & bit) || !(dma_mixerSlots[slot] & bit))
             {
+                const SoundReserve* q = &sReserve[channel - 1];
+                if (!(sPriming & bit) && q->head != q->tail)
+                {
+                    dma_outputHigh(0, channel);
+                    return;
+                }
                 // The guest can stop mixing for several frames on map load.
                 // Drain the last sample smoothly without replaying old PCM.
                 gbas_direct_channel_t* out = &gGbaSoundShared.directChannels[channel - 1];
@@ -434,6 +541,9 @@ static void dmaSoundBurst(unsigned channel, u32 src, int step, u32 control)
             }
             if (next == base + slot * HIGH_FRAME_BYTES)
                 dma_mixerSlots[slot] = dma_mixerSlots[slot] & ~bit;
+            dma_state.channels[channel].curSrc = next == end ? base : next;
+            dma_outputHigh(src, channel);
+            return;
         }
 #endif
         if (next == end)
@@ -539,10 +649,13 @@ static void dmaStartSound(int channel, GbaDmaChannel* dmaIoBase, u32 value)
 #ifdef GBAR3_BLOCKDS
         if (dma_mp2kHighRing == MP2K_PUBLISHED_RING)
         {
-            if (active)
+            if (active && !((next - src) & 15))
                 dma_state.channels[channel].curSrc = next;
             else
+            {
                 sPriming |= 1u << channel;
+                dma_resetSoundReserve(channel - 1);
+            }
         }
         else
 #endif

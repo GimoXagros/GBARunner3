@@ -154,11 +154,15 @@ memu_load16RomHiContinue:
     bic r9, r9, r12, lsl #SDC_BLOCK_SHIFT
     cmn r11, r8, lsl #31
         ldrgth r9, [r11, r9]
+.global memu_romHit16Hi
+memu_romHit16Hi:
         bxgt lr
 
     cmp r11, #0
     ldrneh r9, [r11, r9]
     movne r9, r9, ror #8
+.global memu_romHit16HiOdd
+memu_romHit16HiOdd:
     bxne lr
 
 arm_func memu_load16RomCacheMiss

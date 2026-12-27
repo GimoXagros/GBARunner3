@@ -1,6 +1,6 @@
 # GBARunner3 work list
 
-The recommended stable release is [v0.2.4](docs/releases/custom-v0.2.4.md).
+The recommended stable release is [v0.2.5](docs/releases/custom-v0.2.5.md).
 The maintainer verified the v0.2.1 save and Cloud Burst fixes on a 2DS with DSpico ([#35](https://github.com/GimoXagros/GBARunner3/issues/35)).
 This is a maintenance work list, not a live query of upstream issues.
 
@@ -22,12 +22,12 @@ This is a maintenance work list, not a live query of upstream issues.
 
 ## Remaining verification and development
 
-- [ ] Retest v0.2.4 on hardware with the reporter saves. Listen during FLASH
+- [ ] Retest v0.2.5 on hardware with the reporter saves. Listen during FLASH
   saves (#35), check the city banner and grass battles (#38), then play
   several turns of the first Ace battle at High quality (#39).
 - [ ] Measure short audio gaps during Unbound field loads and late ROM reads.
   Compare native DSi SD with DLDI and check audio timing against video.
-  See [the Ace replays](docs/releases/evidence/v0.2.4/README.md).
+  See [the Ace replays](docs/releases/custom-v0.2.5.md).
 
 - [ ] Broaden device, launcher, ROM revision and save-type coverage. Record exact
   build/ROM hashes and distinguish boot, gameplay, save, restart and load results.
