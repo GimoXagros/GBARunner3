@@ -382,6 +382,28 @@ extern "C" const u8 patch_mixerDispatch[64];
 // Expand its three variants once in cacheable, read-only executable padding.
 constexpr u32 mixerEntry = ROM_LINEAR_DS_ADDRESS + 0x1B8000;
 constexpr u32 mixerStride = 0x140;
+constexpr u32 mixerPublish = 0x77E;
+constexpr u32 mixerSlot = 0x1DC072;
+constexpr u32 mixerMode = 0x1DD64E;
+static_assert(sizeof(patch_mixerDispatch) + 3 * mixerStride <= SDC_BLOCK_SIZE);
+
+// FLASH1M leaves the original save driver intact. The remaining boot
+// patches have pinned data pages, except for the mixer SWIs and loops.
+// Keep those executable-only changes out of ROM data reads.
+extern "C" BOOT_EWRAM void sdc_mapLinearData(bool directFlash)
+{
+    if (!directFlash || dma_mp2kHighRing != MP2K_PUBLISHED_RING || jit_isEnabled())
+        return;
+    for (u32 page = 0; page < ROM_LINEAR_SIZE / SDC_BLOCK_SIZE; ++page)
+    {
+        if (sdc_romBlockToCacheBlock[page] || page == mixerPublish / SDC_BLOCK_SIZE ||
+            page == mixerSlot / SDC_BLOCK_SIZE || page == mixerMode / SDC_BLOCK_SIZE ||
+            page == (mixerEntry - ROM_LINEAR_DS_ADDRESS) / SDC_BLOCK_SIZE)
+            continue;
+        sdc_romBlockToCacheBlock[page] = reinterpret_cast<void*>(ROM_LINEAR_DS_ADDRESS + page * SDC_BLOCK_SIZE);
+    }
+}
+
 static constexpr u32 armBranch(u32 from, u32 to)
 {
     return 0xEA000000u | (((to - from - 8) >> 2) & 0xFFFFFF);
@@ -452,9 +474,9 @@ BOOT_EWRAM static void installMixerPatches()
         return;
 
     auto* rom = reinterpret_cast<u8*>(ROM_LINEAR_DS_ADDRESS);
-    auto& publish = *reinterpret_cast<u16*>(rom + 0x77E);
-    auto& slot = *reinterpret_cast<u16*>(rom + 0x1DC072);
-    auto& mode = *reinterpret_cast<u16*>(rom + 0x1DD64E);
+    auto& publish = *reinterpret_cast<u16*>(rom + mixerPublish);
+    auto& slot = *reinterpret_cast<u16*>(rom + mixerSlot);
+    auto& mode = *reinterpret_cast<u16*>(rom + mixerMode);
     if (publish != 0x4910 || slot != 0x7904 || mode != 0x6028 ||
         RtcPersistence::CalculateFnv1a(rom + 0x724, 0xA8) != 0x66FE4BD1 ||
         RtcPersistence::CalculateFnv1a(rom + 0x1DD63C, 0x300) != 0xC2C8720F)
@@ -726,6 +748,9 @@ extern "C" void gbaRunnerMain(int argc, char* argv[])
     dma_init();
     gbas_init();
     gRomGpio.Initialize((rio_registers_t*)sdc_loadRomBlockForPatching(RIO_GBA_ADDRESS));
+#ifdef GBAR3_BLOCKDS
+    sdc_mapLinearData(directFlash);
+#endif
     dc_flushRange((void*)ROM_LINEAR_DS_ADDRESS, ROM_LINEAR_SIZE);
     dc_flushRange(gGbaBios, sizeof(gGbaBios));
     ic_invalidateAll();

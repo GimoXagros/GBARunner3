@@ -142,6 +142,41 @@ if 'selectClockBlock' in symbols:
         def put32(addr,value):
             cpu.mem_write(addr,struct.pack('<I',value))
 
+        # Publish only untouched static data after boot. Never replace a pinned patch.
+        def map_linear(flash, jit=False, ring=2):
+            cpu.mem_write(symbols['sJitEnabled'], bytes([jit]))
+            put32(symbols['dma_mp2kHighRing'], ring)
+            cpu.reg_write(UC_ARM_REG_R0, flash)
+            cpu.reg_write(UC_ARM_REG_LR, 0x0300e000)
+            cpu.emu_start(symbols['sdc_mapLinearData'], 0x0300e000, count=10000)
+            assert cpu.reg_read(UC_ARM_REG_PC) == 0x0300e000
+
+        cpu.mem_write(table, bytes(512*4))
+        put32(table + 8, cache)
+        for guards in ((0,), (1, True), (1, False, 1)):
+            map_linear(*guards)
+            assert cpu.mem_read(table, 512*4) == bytes(8) + struct.pack('<I', cache) + bytes(512*4-12)
+        map_linear(1)
+        for page in range(512):
+            expected = 0 if page in (0, 0x1b8, 0x1dc, 0x1dd) else 0x02200000 + page*4096
+            if page == 2:
+                expected = cache
+            assert cpu.mem_read(table + page*4, 4) == struct.pack('<I', expected), page
+        # Cross into an executable-only patch. DMA must see original ROM data.
+        put32(table + 0x1b8*4, cache)
+        cpu.mem_write(0x023b7ffc, b'HEADSWI!')
+        cpu.mem_write(cache, b'DATA')
+        cpu.mem_write(symbols['sdc_recent'], bytes(512))
+        for reg, value in enumerate((0x081b7ffc, destination, 8, 1)):
+            cpu.reg_write(REGS[reg], value)
+        cpu.reg_write(UC_ARM_REG_LR, 0x0300e000)
+        cpu.emu_start(symbols['dma_immTransfer32'], 0x0300e000, count=2000)
+        assert cpu.reg_read(UC_ARM_REG_PC) == 0x0300e000
+        assert cpu.mem_read(destination, 8) == b'HEADDATA'
+        assert cpu.mem_read(symbols['sdc_recent'], 512) == b'\x01\x00' + bytes(510)
+        print('Linear ROM mapping, patch exclusions and cross-page DMA PASS')
+        cpu.mem_write(table, bytes(512*4))
+
         pages=(0x610,0x611,0x612,0x613,0x614)
         cpu.mem_write(symbols['sCacheBlockToRomBlock'],struct.pack('<5H',*pages))
         for slot,page in enumerate(pages):
@@ -195,7 +230,7 @@ if 'selectClockBlock' in symbols:
             put32(0x0203e310, 224)
             assert miss(battle, 0) == bytes(512)
             put32(0x0203e310, 448)
-            for _ in range(19):
+            for _ in range(15):
                 miss(load, pages[1])
             miss(load, pages[2])
             miss(load, pages[4])
@@ -205,9 +240,9 @@ if 'selectClockBlock' in symbols:
             assert miss(battle, 0) == bytes(512)
             for slot, page in enumerate(pages):
                 put32(table+4*page, cache+4096*slot)
-            # Full list on the last visit. Keep existing CLOCK flags on entry.
+            # Full and sparse visits both restore surviving pages on entry.
             old = struct.pack('<H', 1) + bytes(510)
-            assert miss(load, 8191, old) == old
+            assert miss(load, 8191, old) == struct.pack('<5H', *([1]*5)) + bytes(502)
             # One miss in a warm field must not keep the whole field hot in combat.
             assert miss(battle, 0) == bytes(512)
             # Move the first page to slot 4, drop its former occupant and reuse slot 0.

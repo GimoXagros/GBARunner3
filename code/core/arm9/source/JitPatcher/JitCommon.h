@@ -128,6 +128,7 @@ u32 jit_calculateArmBranchTarget(u32 undefinedPc, u32 instruction);
 void jit_init(void);
 
 void jit_disable(void);
+bool jit_isEnabled(void);
 
 /// @brief Resets the JIT metadata associated with a reused SD cache block.
 /// @param cacheBlock A pointer to the first byte of an SD cache block.

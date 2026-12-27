@@ -73,7 +73,7 @@ static void touchMixerTracks(void)
 
 // The first reads in the field loader cluster in one guest callback on
 // return. Limit ongoing credits so the combat working set can still fit.
-enum { FIELD_PAGES = 20 };
+enum { FIELD_PAGES = 16 };
 [[gnu::section(".ewram.bss")]] static struct
 {
     u16 pages[FIELD_PAGES];
@@ -112,10 +112,9 @@ static void rememberFieldPages(u32 romBlock)
     }
     if (sField.loading)
     {
-        // A nearly warm load can miss just one page. Keep the other resident IDs for the next visit.
-        sField.hasSnapshot = sField.count < FIELD_PAGES;
-        if (sField.hasSnapshot)
-            memcpy(sField.resident, sCacheBlockToRomBlock, sizeof(sField.resident));
+        // Hits never enter the miss list. Restore their credit only when the field returns.
+        memcpy(sField.resident, sCacheBlockToRomBlock, sizeof(sField.resident));
+        sField.hasSnapshot = true;
         sField.loading = false;
     }
     if (*(vu32*)0x0203E310 == 448)
@@ -183,7 +182,7 @@ static void publishCacheBlock(u32 romBlock, u32 cacheBlock)
     // publish as one ownership transaction, just like completed disk reads.
     const u32 irqs = arm_disableIrqs();
     void* previous = sdc_romBlockToCacheBlock[romBlock];
-    if (previous && previous != &sdc_cache[cacheBlock][0])
+    if ((u32)previous - (u32)sdc_cache < SDC_SIZE && previous != &sdc_cache[cacheBlock][0])
     {
         // Applies to successful disk reads AND synthesized out-of-file data.
 #ifdef GBAR3_HICODE_CACHE_MAPPING
@@ -404,7 +403,7 @@ void* sdc_loadRomBlockForPatching(u32 romAddress)
     u32 romBlock = ((romAddress << 7) >> 7) / SDC_BLOCK_SIZE;
     void* data = sdc_romBlockToCacheBlock[romBlock];
     // if not loaded at all yet, or not permanent
-    if (!data || (u32)data < (u32)&sdc_cache[sBlockCount][0])
+    if ((u32)data < (u32)&sdc_cache[sBlockCount][0] || (u32)data - (u32)sdc_cache >= SDC_SIZE)
     {
         if (sBlockCount == 0)
             sdc_storageFault(romAddress);
