@@ -13,6 +13,24 @@ or contributor supplies an explicit license or separate written permission,
 copyright remains with its respective author and no additional permission is
 granted by this fork.
 
+## Unofficial fork and distribution permission
+
+GBARunner3 Custom is an unofficial fork of Gericom's GBARunner3, independently
+maintained by GimoXagros. On December 29, 2026 (17:57 KST), Gericom replied in
+the `#gbarunner3-dev` Discord channel to
+[our request to publish modified source and distribute compiled .nds builds through our fork's GitHub Releases](https://discord.com/channels/1289261839804272712/1289261840613900370/1587275993989775360):
+
+> As long as its clear that it's not an official version, it's fine
+
+This is the wording preserved from the maintainer's screenshot of the reply.
+The linked message is the original request, not the reply itself. This
+clarification applies to the requested distribution through our own GitHub fork
+and Releases, subject to clearly identifying it as unofficial. It does not
+establish a repository-wide open-source license, authorize a third-party
+catalog listing, or grant rights to contributions Gericom cannot authorize.
+Existing copyright notices and component licenses remain applicable. No
+commercial ROMs, BIOS files, or saves are distributed.
+
 ## Files with explicit terms
 
 Some components carry their own license notices. Those notices continue to
@@ -48,7 +66,8 @@ The `custom-v0.1.2` release includes source and binaries under this same
 license-status notice; creating the tag or release does not add a new license
 grant.
 
-Before publishing a modified source tree or distributing compiled binaries,
-obtain clarification or permission from the relevant upstream copyright holders
-and comply with every third-party component license. This is a factual project
+The clarification above records Gericom's permission for the stated scope.
+For any material outside that permission, obtain clarification or permission
+from the relevant copyright holders and comply with every applicable
+third-party component license. This is a factual project
 status notice, not legal advice.
