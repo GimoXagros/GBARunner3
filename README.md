@@ -8,6 +8,13 @@ emulation. This custom distribution builds on
 [Gericom/GBARunner3](https://github.com/Gericom/GBARunner3); compatibility varies
 by title, ROM revision, console mode, storage device and launcher.
 
+> **Unofficial fork.** GBARunner3 Custom is independently maintained by
+> GimoXagros and is not an official Gericom release. Gericom clarified on
+> December 29, 2026 that distributing modified source and compiled `.nds`
+> builds through this fork's GitHub Releases is fine provided it is clearly
+> identified as unofficial. See [the distribution permission record](LICENSE.md#unofficial-fork-and-distribution-permission)
+> for the scope and existing copyright and component-license conditions.
+
 ## Current stable release
 
 [GBARunner3 Custom v0.2.5](https://github.com/GimoXagros/GBARunner3/releases/tag/custom-v0.2.5)
